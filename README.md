@@ -12,11 +12,15 @@ flags, and timestamps. The recorded `q_d` sequence is the input for the later
 A/B run.
 
 **Status.** Dev-machine tooling, tests, and the uv workflow are reproduced
-[V]. The robot steps are documented but not yet executed on hardware [R].
+[V]. One full hardware session was executed on `bb8` on 2026-12-03 (`hold`,
+`step`, `smooth`; `replay` skipped) — see [`SESSIONS.md`](SESSIONS.md) for the
+measured results and artifact checksums.
 
 - **New to this?** Read [`RUNBOOK.md`](RUNBOOK.md) and follow it top to
   bottom. It covers the container build, the no-arm smoke test, the arm
   session, expected outputs, and a failure table.
+- **What did the hardware session produce?** [`SESSIONS.md`](SESSIONS.md)
+  records every capture, its provenance, checksums, and data-quality caveats.
 - **Just want the model of the work?** `polyref/droid.py` and
   `polyref/law.py` hold DROID's constants and controller law;
   `polyref/recording.py` holds the on-disk format.

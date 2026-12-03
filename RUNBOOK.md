@@ -5,11 +5,14 @@ the `neodroid` rebuild can be compared against it. It is written to be
 followed top to bottom; every step has an expected result and a failure
 action.
 
-**Status (2026-12-03).** The reference image builds and has been verified on
-`bb8` (`docker image inspect droid_reference` passes; 12/12 layers, 560 s).
-The dev-machine checks are reproduced [V]. The arm session (sections 4–6) has
-not been run yet [R] — if a step fails in a way this runbook does not cover,
-stop and write down the exact command and the full output before changing
+**Status (2026-12-03).** Fully executed on `bb8`. The image builds (12/12
+layers, 560 s), the container checks and preflight work, and the arm session
+(`hold` → `step` → `smooth`) completed with no aborts. `replay` (§5.5) was
+skipped because no DROID action stream was available. See
+[`SESSIONS.md`](SESSIONS.md) for measured results, artifact checksums, and the
+two data-quality caveats (startup timing artifact, Polymetis `command_ok`
+heuristic). If a future step fails in a way this runbook does not cover, stop
+and write down the exact command and the full output before changing
 anything.
 
 **Machines and paths.**
@@ -152,7 +155,7 @@ the conda env).
 
 ---
 
-## 4. Start a container and check it (no arm motion yet) [R]
+## 4. Start a container and check it (no arm motion yet) [V]
 
 `/work` is the toolkit directory bind-mounted from the host, so recordings
 land directly in `/home/andy/polymetis-reference/reference_recordings`.
@@ -177,7 +180,7 @@ cd /work
 python -m polyref.preflight --env
 ```
 
-Expected: `Expected: `python 3.8.x`, `numpy 1.23.x`, `torch 1.13.1`, `polymetis 0.2`.
+Expected: `python 3.8.x`, `numpy 1.23.x`, `torch 1.13.1`, `polymetis 0.2`.
 If `polymetis` says `MISSING` and the line above it is
 `fatal: No names found, cannot describe anything`, the `_version.py` patch is
 not in the image; see the failure table.
@@ -205,7 +208,12 @@ Expected: exit 0, `Saved 15 ticks`. Stop shell 1 with Ctrl-C; if
 
 ---
 
-## 5. Arm session (the real thing) [R]
+## 5. Arm session (the real thing) [V]
+
+Every session stores its own JSON metadata. Pass
+`--notes "payload 1.1 kg; image <digest>; toolkit <git rev>"` to each command
+so the Desk load and the software provenance travel inside the recording
+(the 2026-12-03 session did not, so that provenance lives in `SESSIONS.md`).
 
 ### 5.1 Start Polymetis
 
@@ -294,6 +302,11 @@ closest synthetic analogue of a policy commanding a moving target.
 
 ### 5.5 `replay` — optional, only with a DROID action stream
 
+If you do not have a DROID action stream, skip this step. The `q_d` arrays
+recorded in 5.2–5.4 are themselves valid replay inputs for the A/B, and the
+first A/B run uses those; a real `trajectory.h5` is for the realism end of
+the comparison, not for the controller-law check.
+
 You need an action stream file: `.npz` with `joint_velocity` (N,7), or a raw
 DROID `trajectory.h5` with `action/joint_velocity`. Copy it to
 `/home/andy/polymetis-reference/episodes/` on the host first (it appears at
@@ -349,6 +362,8 @@ uv run polyref-compare --ref poly_hold.npz --new neodroid_hold.npz --out ab_hold
 | `PackagesNotFoundError` creating the env | channel or pinned-build drift | capture the full solver message; the linux-64 solve was verified 2026-12-03 (245 packages, glibc 2.27) |
 | `pip install -e ./polymetis` fails | PyPI drift (`alephzero`, grpcio) | `conda run -n polymetis-local pip install -e ./polymetis --no-deps` (conda env already has runtime deps) |
 | `fatal: No names found, cannot describe anything` then `polymetis MISSING (list index out of range)` | shallow fairo clone has no git tags; `polymetis/_version.py` crashes | rebuild from the current `Dockerfile.reference` (the `_version.py` patch is a late layer), or patch in the running container: `printf '__version__ = "0.2"\n' > /app/fairo/polymetis/polymetis/python/polymetis/_version.py` |
+| JSON says `overruns: 1` and `dt_jitter_ms` ≈ 4–5 ms | startup pacing artifact (first two loop intervals), not a missed cycle | ignore; compare steady-state cadence from ticks ≥ 2 (`SESSIONS.md`) |
+| `command_ok` false on a few isolated ticks | Polymetis packet-drop heuristic (`tau_J_d` unchanged), not a fault | ignore unless the 5-consecutive streak abort fires; `error_code` stays 0 |
 | `could not import torch/polymetis` | conda env not active | `conda activate polymetis-local` |
 | `could not connect ... launch_robot.py` | server not running / wrong port | check shell 1; `ss -ltnp \| grep 50051` |
 | `Unable to connect to robot` in shell 1 | FCI not active, wrong `robot_ip`, another client holds the arm | Desk: FCI active; check `robot_ip` in `docker/config/franka_hardware.yaml`; stop other clients |
