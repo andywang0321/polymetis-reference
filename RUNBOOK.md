@@ -39,18 +39,18 @@ server. Nothing in this runbook needs GPU or the inference machine.
 
 Check every box before starting the container with a real arm.
 
-- [ ] The **e-stop is in your hand**; the workspace is clear; nobody is in
+- [x] The **e-stop is in your hand**; the workspace is clear; nobody is in
       the cell.
-- [ ] The arm is in **FCI mode**: Desk → joints unlocked, FCI active.
-- [ ] The Desk **end-effector load** is set to the DROID payload (Robotiq
+- [x] The arm is in **FCI mode**: Desk → joints unlocked, FCI active.
+- [x] The Desk **end-effector load** is set to the DROID payload (Robotiq
       2F-85 + wrist ZED-mini). Gravity is compensated by the control box; a
       wrong load appears as a static torque offset in every comparison.
-- [ ] **No other FCI client is running**: stop `artoo`/`neodroid`, any old
+- [x] **No other FCI client is running**: stop `artoo`/`neodroid`, any old
       Polymetis server, and any Desk motion session.
-- [ ] The gripper is **open** and grasping nothing.
-- [ ] You know the arm's FCI address (default `172.16.0.2`). It must match
+- [x] The gripper is **open** and grasping nothing.
+- [x] You know the arm's FCI address (default `172.16.0.2`). It must match
       `robot_ip` in the mounted `franka_hardware.yaml`.
-- [ ] `bb8` has the RT kernel and the realtime group (see
+- [x] `bb8` has the RT kernel and the realtime group (see
       `n-droids/franka_setup.md` if unsure).
 
 Do not skip the `hold` session (section 5.2). It is the cheapest check for a
@@ -69,6 +69,7 @@ creates the `polymetis-local` conda environment.
 git clone https://github.com/droid-dataset/droid.git
 cd droid
 git log -1 --oneline          # record the commit in your notes
+# 33ae6a6
 
 docker build -t droid_nuc_panda \
   -f .docker/nuc/Dockerfile.nuc_panda .
