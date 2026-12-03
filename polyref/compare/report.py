@@ -1,0 +1,155 @@
+"""Render a ``Comparison`` as Markdown, JSON, and (optionally) plots."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from pathlib import Path
+from typing import Any, List
+
+from ..recording import Recording
+from .stats import Comparison
+
+
+def _header(comparison: Comparison) -> List[str]:
+    ref, new = comparison.ref_meta, comparison.new_meta
+    return [
+        "# neodroid A/B report",
+        "",
+        f"- reference: `{ref.get('source_path', 'unknown')}` (mode={ref.get('mode')}, {comparison.n_ticks} ticks)",
+        f"- replacement: `{new.get('source_path', 'unknown')}` (mode={new.get('mode')})",
+        f"- window: first {comparison.horizon} ticks",
+        "",
+    ]
+
+
+def _timing_lines(comparison: Comparison) -> List[str]:
+    lines = ["## 1. Loop timing", "", "| metric | reference | replacement |", "|---|---|---|"]
+    for key in ("rate_hz", "dt_median_ms", "dt_p95_ms", "dt_max_ms", "dt_jitter_ms"):
+        ref = comparison.timing["reference"].get(key)
+        new = comparison.timing["replacement"].get(key)
+        lines.append(f"| {key} | {ref:.4f} | {new:.4f} |")
+    return lines + [""]
+
+
+def _target_lines(comparison: Comparison) -> List[str]:
+    target = comparison.target
+    return [
+        "## 2. Target stream",
+        "",
+        f"- max |q_d_ref - q_d_new|: **{target['max_abs_rad']:.2e} rad**",
+        f"- identical streams: {target['identical']}",
+        "",
+    ]
+
+
+def _divergence_lines(comparison: Comparison) -> List[str]:
+    divergence = comparison.divergence
+    lines = [
+        "## 3. Trajectory divergence",
+        "",
+        f"- overall RMS: **{divergence['overall_rms_rad']:.4f} rad**; "
+        f"max {divergence['max_rad']:.4f} rad; worst joint {divergence['worst_joint']}",
+        f"- per-joint RMS: {divergence['per_joint_rms_rad']}",
+    ]
+    for threshold, tick in divergence["first_exceed_rad"].items():
+        lines.append(f"- first tick with max diff > {threshold} rad: {tick}")
+    return lines + [""]
+
+
+def _torque_lines(comparison: Comparison) -> List[str]:
+    lines = ["## 4. Torque agreement", ""]
+    if comparison.torque is None:
+        return lines + ["_not available (a recording lacks `tau_computed`)_", ""]
+    torque = comparison.torque
+    lines += [
+        f"- overall RMS: **{torque['overall_rms_nm']:.4f} Nm**",
+        f"- per-joint RMS: {torque['per_joint_rms_nm']}",
+        f"- per-joint max |diff|: {torque['per_joint_max_abs_nm']}",
+        f"- per-joint correlation: {torque['per_joint_correlation']}",
+        "",
+    ]
+    return lines
+
+
+def _law_lines(comparison: Comparison) -> List[str]:
+    if comparison.law is None:
+        return []
+    lines = ["## 5. Offline law check", ""]
+    for side, result in comparison.law.items():
+        lines.append(f"### {side}")
+        lines.append("")
+        if "skipped" in result:
+            lines.append(f"_skipped: {result['skipped']}_")
+        else:
+            lines.append(f"- URDF `{result['urdf']}`, frame `{result['ee_frame']}`, {result['samples']} samples")
+            lines.append(f"- overall RMS vs commanded: **{result['overall_rms_nm']:.4f} Nm**")
+            lines.append(f"- per-joint RMS: {result['per_joint_rms_nm']}")
+        lines.append("")
+    return lines
+
+
+def _warning_lines(comparison: Comparison) -> List[str]:
+    lines = ["## 6. Warnings and aborts", ""]
+    for label, meta in (("reference", comparison.ref_meta), ("replacement", comparison.new_meta)):
+        if meta.get("aborted"):
+            lines.append(f"- **{label} aborted**: {meta.get('abort_reason')}")
+        for warning in meta.get("warnings") or []:
+            lines.append(f"- {label} warning: {warning}")
+    return lines
+
+
+def write_markdown(path: Path, comparison: Comparison) -> None:
+    lines: List[str] = []
+    for section in (
+        _header,
+        _timing_lines,
+        _target_lines,
+        _divergence_lines,
+        _torque_lines,
+        _law_lines,
+        _warning_lines,
+    ):
+        lines.extend(section(comparison))
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+def write_json(path: Path, comparison: Comparison) -> None:
+    Path(path).write_text(json.dumps(dataclasses.asdict(comparison), indent=2, default=str))
+
+
+def _plot_frame(reference: Recording, replacement: Recording, n: int) -> Any:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
+    time_s = range(n)
+    for joint in range(7):
+        axes[0].plot(time_s, reference.q[:n, joint] - replacement.q[:n, joint], label=f"j{joint + 1}")
+    axes[0].set_ylabel("q_ref - q_new [rad]")
+    axes[0].legend(ncol=4, fontsize=7)
+    axes[2].hist([0.001 * x for x in _dt_ms(reference, n)], bins=40, alpha=0.6, label="reference")
+    axes[2].hist([0.001 * x for x in _dt_ms(replacement, n)], bins=40, alpha=0.6, label="replacement")
+    axes[2].set_xlabel("tick period [s]")
+    axes[2].legend()
+    figure.tight_layout()
+    return figure
+
+
+def _dt_ms(recording: Recording, n: int) -> Any:
+    import numpy as np
+
+    return (np.diff(recording.t_loop_ns[:n]) / 1e6).tolist()
+
+
+def write_plots(path: Path, reference: Recording, replacement: Recording, n: int) -> None:
+    try:
+        figure = _plot_frame(reference, replacement, n)
+    except Exception:
+        return
+    figure.savefig(Path(path).with_suffix(".png"), dpi=130)
+    import matplotlib.pyplot as plt
+
+    plt.close(figure)
