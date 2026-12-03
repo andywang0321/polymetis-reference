@@ -86,7 +86,11 @@ from DROID's recipe at commit `33ae6a6` with three deliberate changes:
   needs glibc ≥ 2.28 and bionic has 2.27);
 - fairo fetched at the commit DROID's submodule pins (`0a01a7f`), shallow;
 - DROID's application package and `dm_robotics` are not installed (the
-  recorder needs only Polymetis, libfranka, and the configs).
+  recorder needs only Polymetis, libfranka, and the configs);
+- a one-line `_version.py` patch: upstream derives `polymetis.__version__`
+  from `git describe --tags`, which fails in a tag-less shallow clone and
+  breaks `import polymetis`. The static value is only used for the
+  client/server metadata equality check, so it is safe here.
 
 Rebuild (only after editing `docker/config/` or the Dockerfile):
 
@@ -173,7 +177,10 @@ cd /work
 python -m polyref.preflight --env
 ```
 
-Expected: `python 3.8.x`, `numpy 1.23.x`, `torch 1.13.1`, `polymetis 0.2`.
+Expected: `Expected: `python 3.8.x`, `numpy 1.23.x`, `torch 1.13.1`, `polymetis 0.2`.
+If `polymetis` says `MISSING` and the line above it is
+`fatal: No names found, cannot describe anything`, the `_version.py` patch is
+not in the image; see the failure table.
 This is a no-arm check; it does not connect to the robot.
 
 Optional wiring smoke against the Polymetis **mock** mode (state stays at
@@ -341,6 +348,7 @@ uv run polyref-compare --ref poly_hold.npz --new neodroid_hold.npz --out ab_hold
 | `conda env create` extremely slow | classic solver on a 250-package env | the image pins the libmamba solver; rebuild from `Dockerfile.reference` |
 | `PackagesNotFoundError` creating the env | channel or pinned-build drift | capture the full solver message; the linux-64 solve was verified 2026-12-03 (245 packages, glibc 2.27) |
 | `pip install -e ./polymetis` fails | PyPI drift (`alephzero`, grpcio) | `conda run -n polymetis-local pip install -e ./polymetis --no-deps` (conda env already has runtime deps) |
+| `fatal: No names found, cannot describe anything` then `polymetis MISSING (list index out of range)` | shallow fairo clone has no git tags; `polymetis/_version.py` crashes | rebuild from the current `Dockerfile.reference` (the `_version.py` patch is a late layer), or patch in the running container: `printf '__version__ = "0.2"\n' > /app/fairo/polymetis/polymetis/python/polymetis/_version.py` |
 | `could not import torch/polymetis` | conda env not active | `conda activate polymetis-local` |
 | `could not connect ... launch_robot.py` | server not running / wrong port | check shell 1; `ss -ltnp \| grep 50051` |
 | `Unable to connect to robot` in shell 1 | FCI not active, wrong `robot_ip`, another client holds the arm | Desk: FCI active; check `robot_ip` in `docker/config/franka_hardware.yaml`; stop other clients |

@@ -78,5 +78,13 @@ RUN ./scripts/build_libfranka.sh "${LIBFRANKA_VERSION}" \
 COPY config/franka_hardware.yaml /app/fairo/polymetis/polymetis/conf/robot_client/franka_hardware.yaml
 COPY config/franka_panda.yaml /app/fairo/polymetis/polymetis/conf/robot_model/franka_panda.yaml
 
+# Polymetis derives __version__ by running `git describe --tags` inside its
+# package directory. This image fetches one fairo commit without tags, so
+# upstream's _version.py gets no output and raises IndexError on import. The
+# version is only used for an equality check between client and server
+# metadata (both read this same value), so a static value is sufficient.
+# Keep this as a late layer: a rebuild reuses the expensive conda/build layers.
+RUN printf '__version__ = "0.2"\n' > /app/fairo/polymetis/polymetis/python/polymetis/_version.py
+
 WORKDIR /work
 ENTRYPOINT ["/bin/bash"]
