@@ -1,0 +1,2 @@
+- robot_client=franka_hardware
+- robot_client.executable_cfg.mock=true
