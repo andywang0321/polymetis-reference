@@ -5,13 +5,24 @@ the `neodroid` rebuild can be compared against it. It is written to be
 followed top to bottom; every step has an expected result and a failure
 action.
 
-**Status.** The dev-machine steps (section 3) are reproduced [V]. The robot
-steps (sections 2, 4, 5) are untested [R] — if a step fails in a way this
-runbook does not cover, stop and write down the exact command and the full
-output before changing anything.
+**Status (2026-12-03).** The reference image builds and has been verified on
+`bb8` (`docker image inspect droid_reference` passes; 12/12 layers, 560 s).
+The dev-machine checks are reproduced [V]. The arm session (sections 4–6) has
+not been run yet [R] — if a step fails in a way this runbook does not cover,
+stop and write down the exact command and the full output before changing
+anything.
 
-**Time.** Image build 30–60 min (once). Container smoke 10 min (no arm). Arm
-session 20–30 min.
+**Machines and paths.**
+
+| what | where |
+|---|---|
+| toolkit + recorder (`polyref`) | `/home/andy/polymetis-reference` on `bb8` (git repo `polymetis-reference`) |
+| DROID clone (only needed for Option B / config provenance) | `/home/andy/droid` on `bb8` (commit `33ae6a6`) |
+| reference image | `droid_reference` on `bb8` |
+| inside the container | toolkit mounted at `/work`; conda env `polymetis-local` under `/root/miniconda3` |
+
+**Time.** Image build ~10 min (observed; already done). Container smoke
+10 min (no arm). Arm session 20–30 min.
 
 ---
 
@@ -24,14 +35,14 @@ server.
   built against the container's conda Pinocchio, and sends TorchScript
   policies over gRPC. It cannot be installed from PyPI, so it lives in the
   pinned container.
-- The recorder updates the target twice per tick-ish over gRPC. Running it
-  on the same host as the server keeps that hop on loopback; running it over
-  the lab network would add jitter to the very timing we are recording.
+- The recorder updates the target over gRPC every tick. Running it on the
+  same host as the server keeps that hop on loopback; running it over the lab
+  network would add jitter to the very timing we are recording.
 - The client's forward kinematics (used by the z-floor guard) must use the
   same URDF/model as the server.
 
 The recorder is a thin client; the 1 kHz controller runs in the Polymetis
-server. Nothing in this runbook needs GPU or the inference machine.
+server. Nothing here needs GPU or the inference machine.
 
 ---
 
@@ -42,14 +53,20 @@ Check every box before starting the container with a real arm.
 - [x] The **e-stop is in your hand**; the workspace is clear; nobody is in
       the cell.
 - [x] The arm is in **FCI mode**: Desk → joints unlocked, FCI active.
-- [x] The Desk **end-effector load** is set to the DROID payload (Robotiq
-      2F-85 + wrist ZED-mini). Gravity is compensated by the control box; a
-      wrong load appears as a static torque offset in every comparison.
+- [x] The Desk **end-effector load** is set. On this station it is
+      **mass 1.1 kg**, CoM `[0, 0, 0.057]` m, inertia
+      `diag(0.0028, 0.0031, 0.0006)` kg·m², identity flange transform,
+      collision model `None`. This is DROID's 0.9 kg Robotiq config plus
+      ~0.2 kg for the wrist ZED-mini and mount; it is the physically correct
+      value here. **Keep it identical for both sides of the A/B** and write it
+      into the session note. (DROID's published config is 0.9 kg with the same
+      CoM/inertia; the ~0.2 kg difference is a known, small plant difference.)
 - [x] **No other FCI client is running**: stop `artoo`/`neodroid`, any old
       Polymetis server, and any Desk motion session.
 - [x] The gripper is **open** and grasping nothing.
-- [x] You know the arm's FCI address (default `172.16.0.2`). It must match
-      `robot_ip` in the mounted `franka_hardware.yaml`.
+- [x] The arm's FCI address is `172.16.0.2`, matching `robot_ip` in
+      `docker/config/franka_hardware.yaml` (baked into the image). If the arm
+      address ever changes, edit that file and rebuild.
 - [x] `bb8` has the RT kernel and the realtime group (see
       `n-droids/franka_setup.md` if unsure).
 
@@ -59,35 +76,52 @@ often looks like a controller bug later.
 
 ---
 
-## 2. Build the reference image (once)
+## 2. The reference image (already built; rebuild recipe)
 
-The image is DROID's own recipe. It pins the old Polymetis that still has
-`start_cartesian_impedance`, builds libfranka **0.9.0** (DROID's pin), and
-creates the `polymetis-local` conda environment.
+The image was built on `bb8` from
+`/home/andy/polymetis-reference/docker/Dockerfile.reference`. It is derived
+from DROID's recipe at commit `33ae6a6` with three deliberate changes:
+
+- Miniconda pinned to `Miniconda3-py310_23.11.0-2` (pre-2024; `-latest` now
+  needs glibc ≥ 2.28 and bionic has 2.27);
+- fairo fetched at the commit DROID's submodule pins (`0a01a7f`), shallow;
+- DROID's application package and `dm_robotics` are not installed (the
+  recorder needs only Polymetis, libfranka, and the configs).
+
+Rebuild (only after editing `docker/config/` or the Dockerfile):
 
 ```bash
-git clone https://github.com/droid-dataset/droid.git
-cd droid
-git log -1 --oneline          # record the commit in your notes
-# 33ae6a6
-
-docker build -t droid_nuc_panda \
-  -f .docker/nuc/Dockerfile.nuc_panda .
+cd /home/andy/polymetis-reference/docker
+grep robot_ip config/franka_hardware.yaml          # must be 172.16.0.2
+docker build -t droid_reference -f Dockerfile.reference .
+docker image inspect droid_reference >/dev/null && echo "reference image OK"
 ```
 
-Expected: the build ends with a successful `pip3 install -e .`; `docker
-images` lists `droid_nuc_panda`. The Dockerfile already sets
-`ROBOT_TYPE=panda` and `LIBFRANKA_VERSION=0.9.0`; the runtime config you
-mount controls the robot IP.
+Expected: all 12 layers succeed; the conda environment is ~250 packages and
+takes most of the time. Observed on `bb8` 2026-12-03: **560 s total**.
 
-If the build fails in the conda step, do not "fix" it by installing modern
-Polymetis. Re-run the build and capture the failing layer's log.
+**Known build failure.** DROID's own `.docker/nuc/Dockerfile.nuc_panda`
+downloads `Miniconda3-latest` and fails with
+`Installer requires GLIBC >=2.28, but system has 2.27.` The prebuilt
+`ghcr.io/droid-dataset/droid_nuc:panda` image is not publicly pullable, so
+this repository's Dockerfile is the supported path. If you ever need to fall
+back to DROID's recipe instead, pin the installer:
+
+```bash
+cd /home/andy/droid
+sed -i 's|Miniconda3-latest-Linux-x86_64.sh|Miniconda3-py310_23.11.0-2-Linux-x86_64.sh|g' \
+    .docker/nuc/Dockerfile.nuc_panda
+docker build -t droid_nuc_panda -f .docker/nuc/Dockerfile.nuc_panda .
+```
+
+That recipe additionally installs DROID's application and `dm_robotics`
+layers, which this session does not need and which may have rotted on PyPI.
 
 ---
 
-## 3. Dev-machine dry run (no robot) — do this first [V]
+## 3. Dev-machine dry run (no robot) — already reproduced [V]
 
-On your development machine, inside `validation/polymetis_reference`:
+On the Mac (or any machine with `uv`), inside the toolkit root:
 
 ```bash
 uv sync --group dev
@@ -106,28 +140,32 @@ uv run polyref --fake --mode step --yes --out /tmp/fake_step
 ```
 
 Expected: exit code 0, `Saved 200 ticks -> /tmp/fake_step.npz`, and a JSON
-summary. This proves the recorder, recording format, and CLI without any
-hardware.
+summary.
+
+Note: the container image does **not** install the recorder; it runs from the
+mounted `/work` directory with the container's Python (`numpy` is already in
+the conda env).
 
 ---
 
-## 4. Container smoke, no arm (10 min) [R]
+## 4. Start a container and check it (no arm motion yet) [R]
 
-This proves the image, the pinned environment, the gRPC path, and the
-recorder CLI before the arm is involved.
+`/work` is the toolkit directory bind-mounted from the host, so recordings
+land directly in `/home/andy/polymetis-reference/reference_recordings`.
 
 ```bash
-# from the DROID repo root; mount the toolkit at /work
-docker run -it --rm \
+docker run -it --rm --name droid_ref \
   --privileged --network=host --cap-add=SYS_NICE \
   --ulimit rtprio=99 --ulimit memlock=102400 \
   -v /dev:/dev \
-  -v "$PWD/config/panda/franka_hardware.yaml:/app/droid/fairo/polymetis/polymetis/conf/robot_client/franka_hardware.yaml" \
-  -v "$HOME/neodroid/validation/polymetis_reference:/work" \
-  droid_nuc_panda bash
+  -v /home/andy/polymetis-reference:/work \
+  droid_reference
 ```
 
-Inside the container, **shell 1**: check the environment.
+The image entrypoint is already `/bin/bash`, so do **not** append `bash` to
+the command (the earlier `droid_reference bash` form is wrong).
+
+Inside the container:
 
 ```bash
 source /root/miniconda3/etc/profile.d/conda.sh && conda activate polymetis-local
@@ -135,53 +173,53 @@ cd /work
 python -m polyref.preflight --env
 ```
 
-Expected: `python 3.8.x`, `numpy <2`, `torch 1.13.x`, `polymetis 0.2`.
+Expected: `python 3.8.x`, `numpy 1.23.x`, `torch 1.13.1`, `polymetis 0.2`.
+This is a no-arm check; it does not connect to the robot.
 
-**Optional plumbing smoke (mock mode).** Make a copy of the config with
-`mock: true`, launch the server with that copy, and run a short hold. In mock
-mode the simulated state stays at zero, so this checks the wiring, not
-motion. Use `--skip-preflight --no-z-check --no-reset`:
+Optional wiring smoke against the Polymetis **mock** mode (state stays at
+zero; this checks gRPC and the recorder CLI, not motion). In shell 1:
 
 ```bash
-sed 's/mock: false/mock: true/' \
-  /app/droid/fairo/polymetis/polymetis/conf/robot_client/franka_hardware.yaml \
-  > /tmp/franka_mock.yaml
-python /app/droid/fairo/polymetis/polymetis/python/scripts/launch_robot.py \
-  robot_client=franka_hardware \
+launch_robot.py robot_client=franka_hardware \
   robot_client.executable_cfg.mock=true
-# in shell 2:
+```
+
+In shell 2 (`docker exec -it droid_ref bash`, then activate conda and
+`cd /work`):
+
+```bash
 python -m polyref.cli --mode hold --no-reset --no-z-check --skip-preflight \
   --ticks 15 --yes --out /tmp/mock_hold
 ```
 
-Expected: the recorder exits 0 and writes `/tmp/mock_hold.npz` with 15
-ticks. Stop shell 1 with Ctrl-C. If `Port unavailable`, something stale owns
-50051: `pkill -9 -f 'run_server|franka_panda_cl'`.
+Expected: exit 0, `Saved 15 ticks`. Stop shell 1 with Ctrl-C; if
+`Port unavailable`, something stale owns 50051:
+`pkill -9 -f 'run_server|franka_panda_cl'`.
 
 ---
 
 ## 5. Arm session (the real thing) [R]
 
-### 5.1 Start the controller
+### 5.1 Start Polymetis
 
-Use the same `docker run` command as section 4 (without the mock override),
-mounted with the repo's `config/panda/franka_hardware.yaml`.
+Use the same `docker run` command as section 4 (keep the container name
+`droid_ref`).
 
-**Shell 1** — start Polymetis:
+**Shell 1** — start the server + 1 kHz client:
 
 ```bash
 source /root/miniconda3/etc/profile.d/conda.sh && conda activate polymetis-local
 launch_robot.py robot_client=franka_hardware
 ```
 
-Expected: `Starting server`, then `Starting robot client...`, then no
-exception. If it prints `Unable to connect to robot`, the arm is not in FCI
-mode or `robot_ip` is wrong. Leave this shell running.
+Expected: `Starting server`, then `Starting robot client...`, then quiet.
+If it prints `Unable to connect to robot`, the arm is not in FCI mode or
+`robot_ip` is wrong. Leave this shell running.
 
-**Shell 2** — enter the same container:
+**Shell 2** — preflight:
 
 ```bash
-docker exec -it <container-id> bash
+docker exec -it droid_ref bash
 source /root/miniconda3/etc/profile.d/conda.sh && conda activate polymetis-local
 cd /work
 python -m polyref.preflight
@@ -221,9 +259,9 @@ print("max |q_end - q_start| =", round(float(sag), 4), "rad")
 PY
 ```
 
-Acceptance: **sag < 0.02 rad**. If larger, the Desk end-effector load is
-wrong or the arm needs gravity calibration; stop and fix that first. Do not
-change the controller gains to hide it.
+Acceptance: **sag < 0.02 rad**. If larger, the Desk load (1.1 kg on this
+station) is wrong or the arm needs gravity calibration; stop and fix that
+first. Do not change controller gains to hide it.
 
 ### 5.3 `step` — step response
 
@@ -235,7 +273,7 @@ python -m polyref.cli --mode step \
 Expected: exit 0, no abort, `error_ticks: 0`, phases start
 `step:j1+, step:j1+:return, ...`. Watch the arm: each step should move and
 settle without a reflex. Stop if the arm shakes violently or a reflex fires;
-the recorder will save whatever it has.
+the recorder saves whatever it has.
 
 ### 5.4 `smooth` — moving target
 
@@ -250,7 +288,9 @@ closest synthetic analogue of a policy commanding a moving target.
 ### 5.5 `replay` — optional, only with a DROID action stream
 
 You need an action stream file: `.npz` with `joint_velocity` (N,7), or a raw
-DROID `trajectory.h5` with `action/joint_velocity`. Start at half scale:
+DROID `trajectory.h5` with `action/joint_velocity`. Copy it to
+`/home/andy/polymetis-reference/episodes/` on the host first (it appears at
+`/work/episodes/`). Start at half scale:
 
 ```bash
 python -m polyref.cli --mode replay --episode /work/episodes/ep_000.npz \
@@ -269,15 +309,15 @@ handler. If the process is stuck:
 pkill -9 -f 'run_server|franka_panda_cl'
 ```
 
-Then exit the container. The arm will be left where it is; that is expected.
+Then exit the container. The arm is left where it is; that is expected.
 
 ---
 
 ## 6. Collect the data and hand it off
 
-```bash
-docker cp <container-id>:/work/reference_recordings ./reference_recordings
-```
+The recordings are under `/work/reference_recordings`, which is the bind
+mount, so they are already on the host at
+`/home/andy/polymetis-reference/reference_recordings` (no `docker cp`).
 
 Send back the whole directory. The `.json` files matter as much as the
 `.npz`: they carry the gains the server actually served, the safety settings,
@@ -295,11 +335,17 @@ uv run polyref-compare --ref poly_hold.npz --new neodroid_hold.npz --out ab_hold
 
 | symptom | likely cause | action |
 |---|---|---|
-| `could not import torch/polymetis` | wrong conda env | `conda activate polymetis-local` |
+| `Installer requires GLIBC >=2.28` during a rebuild | `Miniconda3-latest` needs glibc 2.28; bionic has 2.27 | use `docker/Dockerfile.reference` (§2) or pin the installer (§2 fallback) |
+| `docker build ... failed to read dockerfile` | image file is named `Dockerfile.reference` | add `-f Dockerfile.reference` |
+| `ghcr.io/droid-dataset/droid_nuc` denied / 404 | prebuilt DROID image is not public | build locally (§2) |
+| `conda env create` extremely slow | classic solver on a 250-package env | the image pins the libmamba solver; rebuild from `Dockerfile.reference` |
+| `PackagesNotFoundError` creating the env | channel or pinned-build drift | capture the full solver message; the linux-64 solve was verified 2026-12-03 (245 packages, glibc 2.27) |
+| `pip install -e ./polymetis` fails | PyPI drift (`alephzero`, grpcio) | `conda run -n polymetis-local pip install -e ./polymetis --no-deps` (conda env already has runtime deps) |
+| `could not import torch/polymetis` | conda env not active | `conda activate polymetis-local` |
 | `could not connect ... launch_robot.py` | server not running / wrong port | check shell 1; `ss -ltnp \| grep 50051` |
-| `Unable to connect to robot` in shell 1 | FCI not active, wrong `robot_ip`, another client holds the arm | Desk: FCI active; check the mounted YAML; stop other clients |
-| preflight `controller gains` FAIL | wrong `franka_hardware.yaml` mounted | mount DROID's `config/panda/franka_hardware.yaml` |
-| preflight `control rate` FAIL | config not DROID's | same |
+| `Unable to connect to robot` in shell 1 | FCI not active, wrong `robot_ip`, another client holds the arm | Desk: FCI active; check `robot_ip` in `docker/config/franka_hardware.yaml`; stop other clients |
+| preflight `controller gains` FAIL | wrong `franka_hardware.yaml` baked into the image | compare with DROID's config at `33ae6a6`; edit `docker/config/` and rebuild |
+| preflight `control rate` FAIL | config not DROID's | same as gains |
 | preflight `robot state` FAIL (`error_code`) | arm in reflex / user-stop | clear it in Desk (enabling device, acknowledge), re-run |
 | preflight `joint range` FAIL | arm parked on a joint limit | move it toward the reset pose in Desk, re-run |
 | preflight `controller idle` FAIL | stale policy | Ctrl-C shell 1, restart it |
@@ -307,7 +353,7 @@ uv run polyref-compare --ref poly_hold.npz --new neodroid_hold.npz --out ab_hold
 | recording aborts with `target step` | replay stream too aggressive | lower `--replay-scale` |
 | recording aborts with `flange z` | trajectory goes toward the table | stop; choose a different episode or use synthetic modes |
 | recording aborts with `failed command` | packet drops / RT problem | check container flags (`SYS_NICE`, rtprio/memlock); re-run |
-| `sag > 0.02 rad` in hold | wrong Desk EE load | fix the load; do not touch gains |
+| `sag > 0.02 rad` in hold | wrong Desk EE load | fix the load (1.1 kg here); do not touch gains |
 | `Port unavailable` | stale server | `pkill -9 -f 'run_server\|franka_panda_cl'` |
 | `libfranka: ... preempted` | something else touched the arm | stop other clients; re-run |
 
@@ -315,6 +361,10 @@ uv run polyref-compare --ref poly_hold.npz --new neodroid_hold.npz --out ab_hold
 
 ## 8. Do not
 
+- Do not append `bash` to `docker run ... droid_reference`; the entrypoint
+  already is a shell.
+- Do not use `Miniconda3-latest` on the bionic base image; it cannot install.
+- Do not try to pull `ghcr.io/droid-dataset/droid_nuc`; it is not public.
 - Do not run another FCI client while Polymetis owns the arm.
 - Do not install modern Polymetis; it does not have the API this recorder
   calls.

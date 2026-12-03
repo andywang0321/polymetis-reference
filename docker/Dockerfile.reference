@@ -11,13 +11,13 @@
 #   3. DROID's application package and dm_robotics are not installed: the
 #      reference recorder needs only Polymetis, libfranka, and the configs.
 #
-# Build (from this directory):
-#   docker build -t droid_reference .
+# Build (from this directory; the file is not named "Dockerfile"):
+#   docker build -t droid_reference -f Dockerfile.reference .
 #
-# Run (see RUNBOOK.md §4-§5):
-#   docker run -it --rm --privileged --network=host --cap-add=SYS_NICE \
-#     --ulimit rtprio=99 --ulimit memlock=102400 -v /dev:/dev \
-#     -v "$PWD/..:/work" droid_reference bash
+# Run (see RUNBOOK.md §4-§5; the entrypoint is already /bin/bash):
+#   docker run -it --rm --name droid_ref --privileged --network=host \
+#     --cap-add=SYS_NICE --ulimit rtprio=99 --ulimit memlock=102400 \
+#     -v /dev:/dev -v <toolkit-root>:/work droid_reference
 FROM ubuntu:bionic
 
 ARG FAIRO_COMMIT=0a01a7fa7a7c65b2f9a3aebf5e79040940daf9d2
