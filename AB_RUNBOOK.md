@@ -96,9 +96,11 @@ Stop the station with Ctrl-C afterwards (`artoo: stopped`).
 - any reflex/abort text from the station.
 
 The `.json` reports contain the `verdict` section; the `.md` is the readable
-summary. Do not adjust gains or criteria based on the first run; if a check
-fails, send the report and we decide whether it is a controller problem or a
-threshold that needs recalibrating.
+summary. The comparator exits 0 whenever it produced a report, even if the
+verdict is FAIL — the verdict, not the exit code, is the go/no-go signal. Do
+not adjust gains or criteria based on the first run; if a check fails, send the
+report and we decide whether it is a controller problem or a threshold that
+needs recalibrating.
 
 ## 6. Failure table
 
