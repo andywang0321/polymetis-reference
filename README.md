@@ -16,6 +16,8 @@ A/B run.
 `step`, `smooth`; `replay` skipped) — see [`SESSIONS.md`](SESSIONS.md) for the
 measured results and artifact checksums.
 
+- **M2 A/B session?** Read [`AB_RUNBOOK.md`](AB_RUNBOOK.md) (replay the
+  reference streams through `neodroid`, compare, go/no-go).
 - **New to this?** Read [`RUNBOOK.md`](RUNBOOK.md) and follow it top to
   bottom. It covers the container build, the no-arm smoke test, the arm
   session, expected outputs, and a failure table.
