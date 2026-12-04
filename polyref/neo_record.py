@@ -44,6 +44,7 @@ class ReplayConfig:
     align: bool = True
     align_tolerance_rad: float = ALIGN_TOLERANCE_RAD
     max_align_ticks: int = MAX_ALIGN_TICKS
+    max_start_error_rad: float = 0.01
     clock: Callable[[], int] = time.monotonic_ns
 
 
@@ -198,6 +199,7 @@ def _config_from_args(args: argparse.Namespace) -> ReplayConfig:
         align=args.align,
         align_tolerance_rad=args.align_tolerance,
         max_align_ticks=args.max_align_ticks,
+        max_start_error_rad=getattr(args, "max_start_error", 0.01),
     )
 
 
@@ -242,9 +244,12 @@ def _metadata_seed(config: ReplayConfig, reference_meta: Dict[str, Any]) -> Dict
 
 def _valid_usage(args: argparse.Namespace) -> bool:
     """Reject nonsensical alignment options before touching the filesystem."""
-    if args.align_tolerance > 0.0 and args.max_align_ticks >= 0:
+    if args.align_tolerance > 0.0 and args.max_align_ticks >= 0 and getattr(args, "max_start_error", 0.01) > 0.0:
         return True
-    print("error: --align-tolerance must be > 0 and --max-align-ticks >= 0", file=sys.stderr)
+    print(
+        "error: --align-tolerance and --max-start-error must be > 0, --max-align-ticks >= 0",
+        file=sys.stderr,
+    )
     return False
 
 

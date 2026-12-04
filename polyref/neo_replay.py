@@ -184,6 +184,15 @@ def _record(
     return None, late_actions
 
 
+def _start_pose_problem(settings: Any, final: float) -> Optional[str]:
+    if final <= settings.max_start_error_rad:
+        return None
+    return (
+        f"start pose error {final:.6f} rad > {settings.max_start_error_rad:.6f} rad; "
+        "restart the station with `--reset-joints <reference.q[0]>` and pass --no-align"
+    )
+
+
 class _Recorder:
     """Accumulates per-tick rows, then truncates them to a ``Recording``."""
 
@@ -238,6 +247,9 @@ def run(reference: Recording, settings: Any, client: Any) -> RunOutcome:
         abort, late_actions, ticks_used, final = _align(reference, settings, client, state, late_actions)
         if abort is not None:
             return RunOutcome(empty, 0, late_actions, abort, ticks_used, initial, final)
+    problem = _start_pose_problem(settings, final)
+    if problem is not None:
+        return RunOutcome(empty, 0, late_actions, problem, ticks_used, initial, final)
     recorder = _Recorder()
     abort, late_actions = _record(reference, settings, client, state, recorder, late_actions)
     return RunOutcome(recorder.finish(), len(recorder.rows), late_actions, abort, ticks_used, initial, final)

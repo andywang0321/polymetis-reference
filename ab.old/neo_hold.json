@@ -1,0 +1,29 @@
+{
+  "abort_reason": null,
+  "aborted": false,
+  "created_at": "2026-12-04T00:53:22+00:00",
+  "environment": {
+    "numpy": "2.5.5",
+    "platform": "Linux-6.8.1-1056-realtime-x86_64-with-glibc2.35",
+    "python": "3.12.13"
+  },
+  "late_actions": 0,
+  "mode": "replay-neodroid",
+  "n_ticks": 150,
+  "n_ticks_completed": 150,
+  "n_ticks_planned": 150,
+  "notes": "M2 hold; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2",
+  "rate_hz": 15.0,
+  "reference": {
+    "created_at": "2026-12-03T23:21:42+00:00",
+    "mode": "hold",
+    "n_ticks": 150,
+    "path": "/home/andy/polymetis-reference/reference_recordings/poly_hold.npz",
+    "sha256": "52806c69f8106486d6ad24145435e3d0d29ee7d72a1820ab79efa158aff790d4"
+  },
+  "schema_version": 1,
+  "station": {
+    "host": "127.0.0.1",
+    "port": 50051
+  }
+}

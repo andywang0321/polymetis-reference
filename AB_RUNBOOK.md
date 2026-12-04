@@ -74,8 +74,10 @@ For each stream:
 5. Stop the station.
 
 After each replay, check `ab/neo_<stream>.json` → `align.initial_error_rad`
-(should be ~0.0005 rad after the position reset; a larger value means the
-station was started without `--reset-joints` or not restarted).
+(should be ~0.0005 rad after the position reset). The driver now **fails fast**
+(exit 4, `start pose error ... > 0.01 rad`) if the reset pose is wrong, naming
+the fix; you can tune it with `--max-start-error` but the default is the M2
+gate.
 
 **Hold (zero motion, safest).**
 
@@ -142,7 +144,8 @@ needs recalibrating.
 | replay length mismatch | station aborted early | check `aborted`/`abort_reason` in the replay `.json` |
 | arm does not move on step | reset/reflex before the session | re-run the M1 `hardware_check.py`, then retry |
 | driver aborts with `align failed` | `--no-align` was omitted; velocity-action alignment cannot close the stiction gap | restart the station with `--reset-joints "$Q"` and pass `--no-align` |
-| `align.initial_error_rad` is large | station was not restarted with the stream's `--reset-joints` pose | stop it, re-extract `Q`, restart with the flag, rerun |
+| driver exits 4 with `start pose error ... > 0.01 rad` | station was not restarted with this stream's `--reset-joints` pose | stop it, extract `Q` from **this stream's** npz, restart with the flag, rerun |
+| `align.initial_error_rad` is ~0.02 while the others are ~0.0007 | you reused the previous stream's `Q` (e.g. hold's pose for smooth) | restart the station with the smooth/step `Q`; do not just rerun the driver |
 | arm moves to the wrong reset pose | stale station process from the previous stream | restart the station for each stream; only one reset pose per process |
 
 Only one client and one FCI owner at a time. Never run Polymetis alongside

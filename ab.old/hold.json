@@ -1,0 +1,296 @@
+{
+  "n_ticks": 150,
+  "horizon": 100,
+  "skip": 2,
+  "timing": {
+    "reference": {
+      "n_ticks": 150.0,
+      "duration_s": 9.86646222,
+      "rate_hz": 15.001394829691264,
+      "dt_median_ms": 66.660468,
+      "dt_p95_ms": 66.8271374,
+      "dt_max_ms": 67.03136699999999,
+      "dt_jitter_ms": 5.195104443110744
+    },
+    "replacement": {
+      "n_ticks": 150.0,
+      "duration_s": 10.07030952,
+      "rate_hz": 14.993508785274047,
+      "dt_median_ms": 66.69552900000001,
+      "dt_p95_ms": 68.3895938,
+      "dt_max_ms": 205.335723,
+      "dt_jitter_ms": 11.374031515672847
+    },
+    "steady": {
+      "reference": {
+        "n_ticks": 148.0,
+        "duration_s": 9.800054052,
+        "rate_hz": 15.001144587332014,
+        "dt_median_ms": 66.66158,
+        "dt_p95_ms": 66.8278023,
+        "dt_max_ms": 67.03136699999999,
+        "dt_jitter_ms": 0.09412547546824745
+      },
+      "replacement": {
+        "n_ticks": 148.0,
+        "duration_s": 9.801374188,
+        "rate_hz": 14.993508785274047,
+        "dt_median_ms": 66.69552900000001,
+        "dt_p95_ms": 68.35889809999999,
+        "dt_max_ms": 70.962394,
+        "dt_jitter_ms": 1.0540370318685317
+      }
+    }
+  },
+  "target": {
+    "max_abs_rad": 0.029780080309137702,
+    "median_abs_rad": 0.01794981982675381,
+    "identical": false
+  },
+  "divergence": {
+    "overall_rms_rad": 0.019498,
+    "max_rad": 0.029781,
+    "per_joint_rms_rad": [
+      0.01404,
+      0.021988,
+      0.000769,
+      0.021881,
+      0.017949,
+      0.017113,
+      0.02977
+    ],
+    "worst_joint": 7,
+    "first_exceed_rad": {
+      "0.005": 2,
+      "0.01": 2,
+      "0.02": 2,
+      "0.05": null,
+      "0.1": null
+    },
+    "checkpoints_rad": {
+      "10": 0.029767,
+      "25": 0.02977,
+      "50": 0.02977,
+      "100": 0.029767
+    }
+  },
+  "torque": null,
+  "law": null,
+  "ref_meta": {
+    "abort_reason": null,
+    "aborted": false,
+    "alignment_note": "torques are sampled at the start of each tick, so tick k's torque reflects tick k-1's target; the comparator applies that shift",
+    "args": {
+      "dry_run": false,
+      "duration": 10.0,
+      "episode": null,
+      "fake": false,
+      "ip": "localhost",
+      "joint_margin": 0.05,
+      "max_bad_commands": 5,
+      "max_step": 0.25,
+      "mode": "hold",
+      "no_reset": false,
+      "no_z_check": false,
+      "notes": "",
+      "out": "/work/reference_recordings/poly_hold",
+      "port": 50051,
+      "rate": 15.0,
+      "replay_scale": 1.0,
+      "seed": 0,
+      "skip_preflight": false,
+      "step_amplitude": 0.05,
+      "ticks": null,
+      "yes": true,
+      "z_floor": 0.1
+    },
+    "completed_ticks": 150,
+    "control_rate_hz": 15.0,
+    "controller": {
+      "Kq": [
+        40.0,
+        30.0,
+        50.0,
+        25.0,
+        35.0,
+        25.0,
+        10.0
+      ],
+      "Kqd": [
+        4.0,
+        6.0,
+        5.0,
+        5.0,
+        3.0,
+        2.0,
+        1.0
+      ],
+      "Kx": [
+        400.0,
+        400.0,
+        400.0,
+        15.0,
+        15.0,
+        15.0
+      ],
+      "Kxd": [
+        37.0,
+        37.0,
+        37.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "action_scale": 0.2,
+      "control_hz": 15.0,
+      "coriolis": "added by the controller (fairo torchcontrol InverseDynamics)",
+      "ee_link_name": "panda_link8",
+      "gravity": "compensated by the Franka control box",
+      "joint_limits": [
+        [
+          -2.8973,
+          2.8973
+        ],
+        [
+          -1.7628,
+          1.7628
+        ],
+        [
+          -2.8973,
+          2.8973
+        ],
+        [
+          -3.0718,
+          -0.0698
+        ],
+        [
+          -2.8973,
+          2.8973
+        ],
+        [
+          -0.0175,
+          3.7525
+        ],
+        [
+          -2.8973,
+          2.8973
+        ]
+      ],
+      "reset_joints": [
+        0.0,
+        -0.6283185307179586,
+        0.0,
+        -2.5132741228718345,
+        0.0,
+        1.8849555921538759,
+        0.0
+      ],
+      "torque_limits": [
+        86.0,
+        86.0,
+        86.0,
+        86.0,
+        11.5,
+        11.5,
+        11.5
+      ]
+    },
+    "created_at": "2026-12-03T23:21:42+00:00",
+    "environment": {
+      "cwd": "/work",
+      "hostname": "bb8",
+      "numpy": "1.23.5",
+      "platform": "Linux-6.8.1-1056-realtime-x86_64-with-glibc2.10",
+      "python": "3.8.0"
+    },
+    "episode": {},
+    "mode": "hold",
+    "n_ticks": 150,
+    "n_ticks_planned": 150,
+    "notes": "",
+    "overruns": 1,
+    "safety": {
+      "joint_margin_rad": 0.05,
+      "max_bad_commands": 5,
+      "max_step_rad": 0.25,
+      "z_floor_m": 0.1
+    },
+    "schema_version": 1,
+    "station": "droid-panda",
+    "tool": "polyref",
+    "tool_version": "1.0.0",
+    "warnings": []
+  },
+  "new_meta": {
+    "abort_reason": null,
+    "aborted": false,
+    "created_at": "2026-12-04T00:53:22+00:00",
+    "environment": {
+      "numpy": "2.5.5",
+      "platform": "Linux-6.8.1-1056-realtime-x86_64-with-glibc2.35",
+      "python": "3.12.13"
+    },
+    "late_actions": 0,
+    "mode": "replay-neodroid",
+    "n_ticks": 150,
+    "n_ticks_completed": 150,
+    "n_ticks_planned": 150,
+    "notes": "M2 hold; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2",
+    "rate_hz": 15.0,
+    "reference": {
+      "created_at": "2026-12-03T23:21:42+00:00",
+      "mode": "hold",
+      "n_ticks": 150,
+      "path": "/home/andy/polymetis-reference/reference_recordings/poly_hold.npz",
+      "sha256": "52806c69f8106486d6ad24145435e3d0d29ee7d72a1820ab79efa158aff790d4"
+    },
+    "schema_version": 1,
+    "station": {
+      "host": "127.0.0.1",
+      "port": 50051
+    }
+  },
+  "verdict": {
+    "pass": false,
+    "checks": {
+      "max_abs_q_rad": {
+        "ok": false,
+        "value": 0.029781,
+        "threshold": 0.02
+      },
+      "rms_q_rad": {
+        "ok": false,
+        "value": 0.019498,
+        "threshold": 0.005
+      },
+      "max_abs_qd_rad": {
+        "ok": false,
+        "value": 0.02978,
+        "threshold": 0.02
+      },
+      "rate_tolerance_hz": {
+        "ok": true,
+        "value": 0.006491,
+        "threshold": 0.2
+      },
+      "max_late_actions": {
+        "ok": true,
+        "value": 0,
+        "threshold": 0
+      },
+      "require_no_abort": {
+        "ok": true,
+        "value": true,
+        "threshold": true
+      }
+    },
+    "thresholds": {
+      "max_abs_q_rad": 0.02,
+      "rms_q_rad": 0.005,
+      "max_abs_qd_rad": 0.02,
+      "rate_tolerance_hz": 0.2,
+      "max_late_actions": 0,
+      "require_no_abort": true
+    }
+  }
+}

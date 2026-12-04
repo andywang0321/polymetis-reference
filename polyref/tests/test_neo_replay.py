@@ -135,6 +135,23 @@ class TestPhaseCorrectRecording(NeoRecordTestCase):
         np.testing.assert_allclose(loaded.q_d, self.rec.q_d)
 
 
+class TestStartPoseCheck(NeoRecordTestCase):
+    def test_no_align_rejects_a_wrong_start_pose(self) -> None:
+        client = FakeClient(law=True, q0=START_POSE)
+        result = self.replay(client, align=False, max_start_error_rad=0.01)
+        self.assertEqual(result.completed, 0)
+        self.assertIsNotNone(result.abort_reason)
+        assert result.abort_reason is not None
+        self.assertIn("start pose error", result.abort_reason)
+        self.assertEqual(len(client.actions), 0)
+
+    def test_no_align_accepts_an_aligned_start_pose(self) -> None:
+        client = FakeClient(law=True, q0=TARGET)
+        result = self.replay(client, align=False, max_start_error_rad=0.01)
+        self.assertIsNone(result.abort_reason)
+        self.assertEqual(result.completed, N_TICKS)
+
+
 class TestAlignmentFailure(NeoRecordTestCase):
     def setUp(self) -> None:
         super().setUp()
