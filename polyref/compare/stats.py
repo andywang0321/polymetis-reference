@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -39,6 +39,7 @@ class Comparison:
     ref_meta: Dict[str, Any]
     new_meta: Dict[str, Any]
     verdict: Dict[str, Any]
+    relative: Dict[str, Any] = field(default_factory=dict)
 
 
 def _per_joint_rms(diff: np.ndarray) -> List[float]:
@@ -63,19 +64,35 @@ def target_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Di
     }
 
 
-def divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
-    diff = np.abs(ref.q[start:n] - new.q[start:n])
+_THRESHOLDS = (0.005, 0.01, 0.02, 0.05, 0.1)
+_CHECKPOINTS = (10, 25, 50, 100)
+
+
+def _diff_metrics(
+    diff: np.ndarray, start: int = 0, thresholds: Optional[Tuple[float, ...]] = _THRESHOLDS
+) -> Dict[str, Any]:
+    """Shared absolute-difference summary used by both divergence sections."""
     worst = np.max(diff, axis=1)
-    return {
+    metrics: Dict[str, Any] = {
         "overall_rms_rad": round(_rms(diff), 6),
         "max_rad": round(float(np.max(diff)), 6),
         "per_joint_rms_rad": _per_joint_rms(diff),
         "worst_joint": int(np.argmax(np.max(diff, axis=0))) + 1,
-        "first_exceed_rad": {
-            str(threshold): _first_exceed(worst, threshold, start) for threshold in (0.005, 0.01, 0.02, 0.05, 0.1)
-        },
-        "checkpoints_rad": {str(t): round(float(worst[min(t, len(worst) - 1)]), 6) for t in (10, 25, 50, 100)},
     }
+    if thresholds:
+        metrics["first_exceed_rad"] = {str(t): _first_exceed(worst, t, start) for t in thresholds}
+    metrics["checkpoints_rad"] = {str(t): round(float(worst[min(t, len(worst) - 1)]), 6) for t in _CHECKPOINTS}
+    return metrics
+
+
+def divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
+    return _diff_metrics(np.abs(ref.q[start:n] - new.q[start:n]), start)
+
+
+def relative_divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
+    """Divergence after subtracting each recording's own pose at ``start`` (diagnostic only)."""
+    diff = (ref.q[start:n] - ref.q[start]) - (new.q[start:n] - new.q[start])
+    return _diff_metrics(np.abs(diff), start, thresholds=None)
 
 
 def _pearson(a: np.ndarray, b: np.ndarray) -> List[float]:
@@ -121,6 +138,7 @@ def compare(ref: Recording, new: Recording, options: Optional[CompareOptions] = 
         timing={"reference": timing_stats(ref), "replacement": timing_stats(new), "steady": steady},
         target=target_section(ref, new, n, start),
         divergence=divergence_section(ref, new, n, start),
+        relative=relative_divergence_section(ref, new, n, start),
         torque=torque_section(ref, new, window),
         law=opts.law_checks,
         ref_meta=opts.ref_meta,
