@@ -11,6 +11,11 @@ Time: one station start plus three short sessions (`hold` ~10 s, `smooth`
 Inputs (on `bb8`): `reference_recordings/poly_{hold,step,smooth}.npz`
 captured 2026-12-03 (checksums in `SESSIONS.md`).
 
+The toolchain (driver + comparator) was smoke-tested on the dev machine by
+replaying `poly_hold` against the fake station: 150/150 ticks recorded, report
+written, self-comparison PASS. The reference-vs-fake verdict fails by design
+because the fake plant is not the arm; only the `bb8` run is evidence.
+
 ---
 
 ## 1. Preconditions
