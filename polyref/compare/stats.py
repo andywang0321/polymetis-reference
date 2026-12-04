@@ -89,10 +89,31 @@ def divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -
     return _diff_metrics(np.abs(ref.q[start:n] - new.q[start:n]), start)
 
 
+def _trend(diff: np.ndarray) -> Dict[str, Any]:
+    """Split the divergence into thirds; a growing last/first ratio is a red flag."""
+    n = len(diff)
+    third = n // 3
+    if third < 1:
+        return {"window_rms_rad": [], "last_over_first": None}
+    windows = [diff[i * third : (i + 1) * third] for i in range(3)]
+    rms = [round(_rms(window), 6) for window in windows]
+    first, last = rms[0], rms[-1]
+    return {"window_rms_rad": rms, "last_over_first": None if first == 0.0 else round(last / first, 3)}
+
+
 def relative_divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
     """Divergence after subtracting each recording's own pose at ``start`` (diagnostic only)."""
-    diff = (ref.q[start:n] - ref.q[start]) - (new.q[start:n] - new.q[start])
-    return _diff_metrics(np.abs(diff), start, thresholds=None)
+    motion = ref.q[start:n] - ref.q[start]
+    diff = motion - (new.q[start:n] - new.q[start])
+    metrics = _diff_metrics(np.abs(diff), start, thresholds=None)
+    motion_rms = _rms(motion)
+    metrics.update(
+        motion_rms_rad=round(motion_rms, 6),
+        rms_fraction=None if motion_rms == 0.0 else round(metrics["overall_rms_rad"] / motion_rms, 4),
+        max_fraction=None if motion_rms == 0.0 else round(metrics["max_rad"] / motion_rms, 4),
+        trend=_trend(diff),
+    )
+    return metrics
 
 
 def _pearson(a: np.ndarray, b: np.ndarray) -> List[float]:

@@ -15,6 +15,7 @@ from .streams import Target, absolute_target
 #: Conservative amplitudes (rad) for the DROID reset pose.  Shoulder and
 #: elbow move the tool most, so they stay smaller.
 DEFAULT_AMPLITUDE = np.array([0.06, 0.05, 0.05, 0.05, 0.05, 0.05, 0.08])
+DEFAULT_FREQUENCY_RANGE_HZ = (0.05, 0.15)
 
 
 class SmoothStream:
@@ -26,13 +27,21 @@ class SmoothStream:
         duration_s: float = 20.0,
         seed: int = 0,
         amplitude: Optional[np.ndarray] = None,
+        amplitude_scale: float = 1.0,
+        frequency_scale: float = 1.0,
     ) -> None:
+        if not math.isfinite(amplitude_scale) or amplitude_scale <= 0.0:
+            raise ValueError("amplitude_scale must be a positive finite number")
+        if not math.isfinite(frequency_scale) or frequency_scale <= 0.0:
+            raise ValueError("frequency_scale must be a positive finite number")
         self._base = np.asarray(base, dtype=np.float64).copy()
         self._ticks = max(1, int(round(duration_s * droid.CONTROL_HZ)))
         rng = np.random.default_rng(seed)
-        self._frequencies = rng.uniform(0.05, 0.15, size=7)
+        low, high = DEFAULT_FREQUENCY_RANGE_HZ
+        self._frequencies = rng.uniform(low, high, size=7) * frequency_scale
         self._phases = rng.uniform(0.0, 2.0 * math.pi, size=7)
-        self._amplitude = DEFAULT_AMPLITUDE if amplitude is None else np.asarray(amplitude, dtype=float)
+        base_amplitude = DEFAULT_AMPLITUDE if amplitude is None else np.asarray(amplitude, dtype=float)
+        self._amplitude = base_amplitude * amplitude_scale
         if self._amplitude.shape != (7,):
             raise ValueError("amplitude must be a 7-vector")
 

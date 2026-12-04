@@ -176,14 +176,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=ALIGN_TOLERANCE_RAD,
         help=f"Start-pose alignment tolerance [rad] (default {ALIGN_TOLERANCE_RAD}).",
     )
+    _start_pose_args(parser)
+    parser.add_argument("--yes", action="store_true", help="Skip the safety confirmation (the replay moves the arm).")
+    return parser
+
+
+def _start_pose_args(parser: argparse.ArgumentParser) -> None:
+    """The alignment and start-pose gate flags."""
     parser.add_argument(
         "--max-align-ticks",
         type=int,
         default=MAX_ALIGN_TICKS,
         help=f"Start-pose alignment tick budget (default {MAX_ALIGN_TICKS}).",
     )
-    parser.add_argument("--yes", action="store_true", help="Skip the safety confirmation (the replay moves the arm).")
-    return parser
+    parser.add_argument(
+        "--max-start-error",
+        type=float,
+        default=0.01,
+        help="Abort when the post-reset pose is farther than this from reference.q[0] [rad].",
+    )
 
 
 def _config_from_args(args: argparse.Namespace) -> ReplayConfig:

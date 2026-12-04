@@ -99,6 +99,12 @@ def _relative_lines(comparison: Comparison) -> List[str]:
     relative = comparison.relative
     checkpoints = ", ".join(f"{tick}: {value:.4f}" for tick, value in relative["checkpoints_rad"].items())
     lines = ["## Relative divergence (start pose removed)", ""] + _divergence_summary(relative)
+    lines.append(f"- motion RMS: {relative.get('motion_rms_rad', 0.0):.4f} rad")
+    lines.append(
+        f"- divergence as a fraction of motion: RMS {relative.get('rms_fraction')}, max {relative.get('max_fraction')}"
+    )
+    trend = relative.get("trend", {})
+    lines.append(f"- window RMS (thirds): {trend.get('window_rms_rad')}; last/first {trend.get('last_over_first')}")
     lines.append(f"- max |diff| checkpoints [rad]: {checkpoints}")
     return lines + [""]
 

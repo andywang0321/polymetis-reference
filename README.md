@@ -12,17 +12,21 @@ flags, and timestamps. The recorded `q_d` sequence is the input for the later
 A/B run.
 
 **Status.** Dev-machine tooling, tests, and the uv workflow are reproduced
-[V]. One full hardware session was executed on `bb8` on 2026-12-03 (`hold`,
-`step`, `smooth`; `replay` skipped) — see [`SESSIONS.md`](SESSIONS.md) for the
-measured results and artifact checksums.
+[V]. The small-amplitude M2a session was executed on `bb8` on 2026-12-03
+(`hold`, `step`, `smooth`); its runbooks and captures are archived under
+[`archive/m2-small/`](archive/README.md). The second, large-amplitude round
+(M2B: `large_step`, `large_smooth`, repeated for a noise floor) is prepared and
+not yet run.
 
-- **M2 A/B session?** Read [`AB_RUNBOOK.md`](AB_RUNBOOK.md) (replay the
-  reference streams through `neodroid`, compare, go/no-go).
-- **New to this?** Read [`RUNBOOK.md`](RUNBOOK.md) and follow it top to
-  bottom. It covers the container build, the no-arm smoke test, the arm
-  session, expected outputs, and a failure table.
-- **What did the hardware session produce?** [`SESSIONS.md`](SESSIONS.md)
-  records every capture, its provenance, checksums, and data-quality caveats.
+- **M2B reference capture?** Read
+  [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md) — large-amplitude
+  Polymetis sessions on `bb8`.
+- **M2B A/B?** Read [`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md) — replay the
+  large streams through `neodroid` and compare, with the pre-registered
+  decision rules.
+- **What did the hardware sessions produce?** [`SESSIONS.md`](SESSIONS.md)
+  records each capture, its provenance, checksums, and data-quality caveats.
+- **Old small-amplitude round?** [`archive/README.md`](archive/README.md).
 - **Just want the model of the work?** `polyref/droid.py` and
   `polyref/law.py` hold DROID's constants and controller law;
   `polyref/recording.py` holds the on-disk format.
@@ -46,16 +50,19 @@ The proving command (what CI should run) is `scripts/check.sh`.
 ## Running on the robot
 
 The recorder runs on `bb8`, inside the reference container, next to the
-Polymetis server. See [`RUNBOOK.md`](RUNBOOK.md) §4–§6 for the exact docker
-commands, the preflight, and the session order (`hold` → `step` → `smooth` →
-optional `replay`).
+Polymetis server. See [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md)
+for the exact docker commands, the preflight, and the large-step / large-smooth
+session order and repeatability runs.
 
 Inside the container, after activating the conda environment:
 
 ```bash
 cd /work
 python -m polyref.preflight          # read-only checks; must print PASS
-./scripts/run.sh --mode hold --duration 10 --out reference_recordings/poly_hold --yes
+./scripts/run.sh --mode smooth --duration 30 \
+  --smooth-amplitude-scale 4 --smooth-frequency-scale 2 --seed 7 \
+  --start-joints config/m2b_start_pose.json \
+  --out reference_recordings/m2b/poly_large_smooth_r1 --yes
 ```
 
 ---
@@ -96,8 +103,10 @@ the robot it runs from the mounted directory with the container's Python
 | `polyref/preflight.py` | read-only checks before touching the arm |
 | `polyref/cli.py` | `polyref` recorder CLI (composition root) |
 | `polyref/compare/` | statistics, offline law check, report |
-| `polyref/tests/` | 49 unit and architecture tests |
+| `config/` | M2B start pose and comparator criteria |
+| `polyref/tests/` | unit and architecture tests |
 | `scripts/` | `check.sh` (dev) and `run.sh` (inside the container) |
+| `archive/` | completed small-amplitude M2a material |
 
 ## Commands
 
@@ -110,6 +119,7 @@ the robot it runs from the mounted directory with the container's Python
 | `uv run polyref-preflight --env` | host/torch/polymetis versions |
 | `uv run polyref-preflight` | read-only preflight against the robot client |
 | `uv run polyref-compare --ref ... --new ... --out ...` | the A/B report |
+| `uv run polyref --mode step --step-amplitude 0.2 ...` | a large-amplitude capture |
 
 Optional extras: `uv sync --extra h5` (replay raw DROID `.h5`),
 `--extra law` (`--urdf` law check), `--extra plots` (`--plots`).

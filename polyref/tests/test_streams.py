@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from polyref import droid
+from polyref.smooth import SmoothStream
 from polyref.stream_factory import PreparedStream, StreamRequest, prepare_stream
 from polyref.streams import HoldStream, StepConfig, StepStream
 
@@ -49,6 +50,34 @@ class TestFactory(unittest.TestCase):
         self.assertEqual(len(stream), 30)
         for tick in range(len(stream)):
             self.assertTrue(droid.within_limits(stream.target(tick, droid.RESET_JOINTS).q_d, 0.0))
+
+    def test_smooth_scales_are_applied(self) -> None:
+        small = prepare_stream(StreamRequest("smooth", duration_s=2.0))
+        large = prepare_stream(
+            StreamRequest("smooth", duration_s=2.0, smooth_amplitude_scale=4.0, smooth_frequency_scale=2.0)
+        )
+        assert isinstance(small, PreparedStream) and isinstance(large, PreparedStream)
+        base = droid.RESET_JOINTS
+        small_stream, large_stream = small.build(base), large.build(base)
+        assert isinstance(small_stream, SmoothStream) and isinstance(large_stream, SmoothStream)
+        small_offsets = [small_stream.offset(tick) for tick in range(30)]
+        large_offsets = [large_stream.offset(tick) for tick in range(30)]
+        self.assertGreater(np.max(np.abs(large_offsets)), 2.5 * np.max(np.abs(small_offsets)))
+        self.assertEqual(large.info["amplitude_scale"], 4.0)
+        self.assertEqual(large.info["frequency_scale"], 2.0)
+
+    def test_step_phase_length_options(self) -> None:
+        prepared = prepare_stream(StreamRequest("step", step_hold_ticks=3, step_settle_ticks=2))
+        assert isinstance(prepared, PreparedStream)
+        self.assertEqual(prepared.n_ticks, 2 + 6 * 2 * 2 * 3)
+        self.assertEqual(prepared.info["step_hold_ticks"], 3)
+
+    def test_bad_scales_are_a_fault(self) -> None:
+        from polyref.replay import StreamFault
+
+        self.assertIsInstance(prepare_stream(StreamRequest("smooth", smooth_amplitude_scale=0.0)), StreamFault)
+        self.assertIsInstance(prepare_stream(StreamRequest("smooth", smooth_frequency_scale=-1.0)), StreamFault)
+        self.assertIsInstance(prepare_stream(StreamRequest("step", step_hold_ticks=0)), StreamFault)
 
     def test_replay_plan(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

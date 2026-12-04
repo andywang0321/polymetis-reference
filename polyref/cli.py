@@ -15,7 +15,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Union
 
 import numpy as np
 
@@ -43,11 +43,17 @@ def _stream_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--episode", default=None, help="Action stream for replay (.npz or DROID .h5).")
     parser.add_argument("--replay-scale", type=float, default=1.0, help="Scale replay velocities.")
     parser.add_argument("--step-amplitude", type=float, default=0.05, help="Step size [rad].")
+    parser.add_argument("--step-hold-ticks", type=int, default=8, help="Ticks to hold each step phase.")
+    parser.add_argument("--step-settle-ticks", type=int, default=8, help="Settle ticks before the first step.")
+    parser.add_argument("--smooth-amplitude-scale", type=float, default=1.0, help="Smooth amplitude multiplier.")
+    parser.add_argument("--smooth-frequency-scale", type=float, default=1.0, help="Smooth frequency multiplier.")
     parser.add_argument("--seed", type=int, default=0, help="Seed for --mode smooth.")
 
 
 def _safety_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--no-reset", action="store_true", help="Start from the current pose.")
+    parser.add_argument("--start-joints", default=None, help="JSON 7-array or a JSON file: the reset target.")
+    parser.add_argument("--max-start-error", type=float, default=0.05, help="Abort above this start-pose error [rad].")
     parser.add_argument("--max-step", type=float, default=0.25, help="Abort above this target step [rad].")
     parser.add_argument("--joint-margin", type=float, default=0.05, help="Joint-limit abort margin [rad].")
     parser.add_argument("--z-floor", type=float, default=droid.DEFAULT_Z_FLOOR_M, help="Flange-z abort floor [m].")
@@ -85,8 +91,36 @@ def _request_from(args: argparse.Namespace) -> StreamRequest:
         episode_path=args.episode,
         replay_scale=args.replay_scale,
         step_amplitude_rad=args.step_amplitude,
+        step_hold_ticks=args.step_hold_ticks,
+        step_settle_ticks=args.step_settle_ticks,
+        smooth_amplitude_scale=args.smooth_amplitude_scale,
+        smooth_frequency_scale=args.smooth_frequency_scale,
         seed=args.seed,
     )
+
+
+def _text_value(value: str) -> str:
+    path = Path(value)
+    return path.read_text() if path.is_file() else value
+
+
+def parse_start_joints(value: Optional[str]) -> Union[np.ndarray, str]:
+    """A JSON 7-array (inline or file) as a pose, or a problem string."""
+    if value is None:
+        return np.array(droid.RESET_JOINTS, dtype=np.float64)
+    try:
+        parsed = json.loads(_text_value(value))
+    except (OSError, ValueError) as exc:
+        return f"--start-joints could not be read as JSON: {exc}"
+    if not isinstance(parsed, list) or len(parsed) != 7:
+        return "--start-joints must be a JSON array of 7 numbers"
+    try:
+        pose = np.asarray(parsed, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        return f"--start-joints contains non-numbers: {exc}"
+    if not bool(np.all(np.isfinite(pose))) or not droid.within_limits(pose, 0.0):
+        return "--start-joints must be finite and inside the Panda joint limits"
+    return pose
 
 
 def _safety_from(args: argparse.Namespace) -> SafetyLimits:
@@ -109,7 +143,9 @@ def _print_plan(args: argparse.Namespace, prepared: PreparedStream) -> None:
     print("=" * 78)
     print(f"  stream          : {describe(prepared)}")
     print(f"  robot client    : {'in-memory fake' if args.fake else f'{args.ip}:{args.port}'}")
-    print(f"  reset to DROID  : {'no' if args.no_reset else 'yes'}")
+    print(f"  reset to        : {'no' if args.no_reset else 'configured start pose'}")
+    print(f"  start pose      : {np.round(args.start_pose, 4).tolist()}")
+    print(f"  start-pose gate : {args.max_start_error:.3f} rad")
     print(f"  max target step : {args.max_step:.3f} rad")
     print(f"  flange z floor  : {'disabled' if args.no_z_check else f'{args.z_floor:.3f} m'}")
     if args.rate != droid.CONTROL_HZ:
@@ -138,7 +174,14 @@ def _metadata(args: argparse.Namespace, prepared: PreparedStream) -> dict:
         "station": "droid-panda",
         "control_rate_hz": args.rate,
         "n_ticks_planned": prepared.n_ticks,
+        "stream": dict(prepared.info),
         "episode": episode_info(prepared),
+        "start": {
+            "commanded": np.round(np.asarray(args.start_pose), 6).tolist(),
+            "max_error_rad": args.max_start_error,
+            "measured_q0": None,
+            "error_rad": None,
+        },
         "controller": law.controller_metadata(),
         "safety": asdict(_safety_from(args)),
         "environment": {
@@ -158,6 +201,10 @@ def _metadata(args: argparse.Namespace, prepared: PreparedStream) -> dict:
 
 def _save(args: argparse.Namespace, prepared: PreparedStream, outcome: SessionOutcome) -> Path:
     metadata = _metadata(args, prepared)
+    start = metadata["start"]
+    if outcome.initial_q is not None:
+        start["measured_q0"] = np.round(outcome.initial_q, 6).tolist()
+        start["error_rad"] = None if outcome.start_error_rad is None else round(outcome.start_error_rad, 6)
     metadata.update(
         aborted=outcome.abort_reason is not None,
         abort_reason=outcome.abort_reason,
@@ -184,13 +231,20 @@ def _record(args: argparse.Namespace, prepared: PreparedStream, arm: ArmPort) ->
         n_ticks=prepared.n_ticks,
         reset_to_start=not args.no_reset,
         safety=_safety_from(args),
+        start_joints=np.asarray(args.start_pose, dtype=np.float64),
+        max_start_error_rad=args.max_start_error,
     )
     session = Session(arm, SystemClock(), prepared.build, config)
     return session.run()
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def _run(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    start = parse_start_joints(args.start_joints)
+    if isinstance(start, str):
+        print(f"error: {start}", file=sys.stderr)
+        return 2
+    args.start_pose = start
     prepared = prepare_stream(_request_from(args))
     if isinstance(prepared, StreamFault):
         print(f"error: {prepared.message}", file=sys.stderr)
@@ -219,6 +273,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"ABORTED: {outcome.abort_reason}", file=sys.stderr)
         return 2
     return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entry point."""
+    return _run(argv)
 
 
 if __name__ == "__main__":

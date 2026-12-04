@@ -22,6 +22,8 @@ def run_session(
     request: StreamRequest,
     reset: bool = False,
     safety: SafetyLimits | None = None,
+    start_joints: np.ndarray | None = None,
+    max_start_error: float = 0.05,
 ):
     prepared = prepare_stream(request)
     assert isinstance(prepared, PreparedStream)
@@ -30,6 +32,8 @@ def run_session(
         n_ticks=prepared.n_ticks,
         reset_to_start=reset,
         safety=safety or SafetyLimits(z_floor_m=None),
+        start_joints=start_joints,
+        max_start_error_rad=max_start_error,
     )
     return Session(arm, FakeClock(), prepared.build, config).run()
 
@@ -82,6 +86,28 @@ class TestSession(unittest.TestCase):
         self.assertIsNone(outcome.abort_reason)
         np.testing.assert_allclose(arm.q, droid.RESET_JOINTS, atol=1e-12)
         np.testing.assert_allclose(outcome.recording.q[0], droid.RESET_JOINTS)
+        self.assertAlmostEqual(outcome.start_error_rad, 0.0)
+
+    def test_reset_moves_to_the_configured_start_pose(self) -> None:
+        pose = droid.RESET_JOINTS + np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        outcome = run_session(FakeArm(), StreamRequest("hold", n_ticks=2), reset=True, start_joints=pose)
+        self.assertIsNone(outcome.abort_reason)
+        np.testing.assert_allclose(outcome.initial_q, pose, atol=1e-12)
+        self.assertAlmostEqual(outcome.start_error_rad, 0.0)
+
+    def test_aborts_when_the_start_pose_is_wrong(self) -> None:
+        arm = StuckResetArm(q0=droid.RESET_JOINTS + 0.2)
+        outcome = run_session(arm, StreamRequest("hold", n_ticks=2), reset=True, max_start_error=0.01)
+        self.assertEqual(outcome.completed, 0)
+        self.assertIn("start pose error", outcome.abort_reason)
+        self.assertAlmostEqual(outcome.start_error_rad, 0.2)
+
+
+class StuckResetArm(FakeArm):
+    """A reset that does not move the arm: the start-pose gate must catch it."""
+
+    def reset_to(self, q):
+        return None
 
 
 class BadCommandArm(FakeArm):

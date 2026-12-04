@@ -9,7 +9,7 @@ action.
 layers, 560 s), the container checks and preflight work, and the arm session
 (`hold` → `step` → `smooth`) completed with no aborts. `replay` (§5.5) was
 skipped because no DROID action stream was available. See
-[`SESSIONS.md`](SESSIONS.md) for measured results, artifact checksums, and the
+[`SESSIONS.md`](../../SESSIONS.md) for measured results, artifact checksums, and the
 two data-quality caveats (startup timing artifact, Polymetis `command_ok`
 heuristic). If a future step fails in a way this runbook does not cover, stop
 and write down the exact command and the full output before changing

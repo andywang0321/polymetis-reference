@@ -36,15 +36,15 @@ was 0.03–0.04 rad. The arm was already at the DROID reset pose.
 
 | file | ticks | duration | sha256 |
 |---|---|---|---|
-| `reference_recordings/poly_hold.npz` | 150 | 9.87 s | `52806c69f8106486d6ad24145435e3d0d29ee7d72a1820ab79efa158aff790d4` |
-| `reference_recordings/poly_step.npz` | 200 | 13.20 s | `af95122d4dd46de49d7cfe078e1a8a405c9c2aa11e72bac54bca3b0d58445353` |
-| `reference_recordings/poly_smooth.npz` | 300 | 19.87 s | `e37edfeef892f5b54df4bc9e6a4aa410b8f507afac3b4e59725ef54389145985` |
-| `reference_recordings/poly_hold.json` | — | — | `d4080a4e67c44895a03b1561f917fdbae810148a0dafb9b16f9e031b7a89a198` |
-| `reference_recordings/poly_step.json` | — | — | `afe2ba4ef55aaf71a078635d86d1f7dae74a8504dbdd84147d5e3f5facfbf968` |
-| `reference_recordings/poly_smooth.json` | — | — | `057f2c7c4170c673116139b47874ae288da285ff85005cb5f64f48aa2fc7c604` |
+| `archive/m2-small/reference_recordings/poly_hold.npz` | 150 | 9.87 s | `52806c69f8106486d6ad24145435e3d0d29ee7d72a1820ab79efa158aff790d4` |
+| `archive/m2-small/reference_recordings/poly_step.npz` | 200 | 13.20 s | `af95122d4dd46de49d7cfe078e1a8a405c9c2aa11e72bac54bca3b0d58445353` |
+| `archive/m2-small/reference_recordings/poly_smooth.npz` | 300 | 19.87 s | `e37edfeef892f5b54df4bc9e6a4aa410b8f507afac3b4e59725ef54389145985` |
+| `archive/m2-small/reference_recordings/poly_hold.json` | — | — | `d4080a4e67c44895a03b1561f917fdbae810148a0dafb9b16f9e031b7a89a198` |
+| `archive/m2-small/reference_recordings/poly_step.json` | — | — | `afe2ba4ef55aaf71a078635d86d1f7dae74a8504dbdd84147d5e3f5facfbf968` |
+| `archive/m2-small/reference_recordings/poly_smooth.json` | — | — | `057f2c7c4170c673116139b47874ae288da285ff85005cb5f64f48aa2fc7c604` |
 
-Launch provenance: `outputs/2026-12-03/23-20-37/` (real session);
-`outputs/2026-12-03/23-19-35/` is the mock-mode smoke launch.
+Launch provenance: `archive/m2-small/outputs/2026-12-03/23-20-37/` (real session);
+`archive/m2-small/outputs/2026-12-03/23-19-35/` is the mock-mode smoke launch.
 
 ### Results
 
@@ -105,3 +105,12 @@ Other checks, all across the three recordings:
 - A real DROID `trajectory.h5` (or a π0.5 action stream) is still needed for
   the realism end of the A/B; the synthetic streams cover the controller-law
   comparison in the meantime.
+
+---
+
+## 2026-12-04 — reference session 2 (M2B large amplitude) — pending
+
+To be recorded with [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md):
+`poly_large_step_{r1,r2}` and `poly_large_smooth_{r1,r2}` under
+`reference_recordings/m2b/`. Replace this placeholder with the run table,
+checksums, and any aborts after the session.

@@ -196,12 +196,23 @@ class TestCliReports(unittest.TestCase):
             relative = report["relative_divergence"]
             self.assertEqual(
                 set(relative),
-                {"overall_rms_rad", "max_rad", "per_joint_rms_rad", "worst_joint", "checkpoints_rad"},
+                {
+                    "overall_rms_rad",
+                    "max_rad",
+                    "per_joint_rms_rad",
+                    "worst_joint",
+                    "checkpoints_rad",
+                    "motion_rms_rad",
+                    "rms_fraction",
+                    "max_fraction",
+                    "trend",
+                },
             )
             self.assertAlmostEqual(relative["overall_rms_rad"], 0.0)
             self.assertGreater(report["divergence"]["max_rad"], 0.04)
             self.assertEqual(len(report["verdict"]["checks"]), 6)
             self.assertIn("## Relative divergence (start pose removed)", markdown)
+            self.assertIn("last/first", markdown)
             self.assertLess(
                 markdown.index("## 3. Trajectory divergence"),
                 markdown.index("## Relative divergence (start pose removed)"),

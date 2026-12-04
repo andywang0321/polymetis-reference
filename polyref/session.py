@@ -38,6 +38,8 @@ class SessionConfig:
     n_ticks: int = 0
     reset_to_start: bool = True
     safety: SafetyLimits = field(default_factory=SafetyLimits)
+    start_joints: Optional[np.ndarray] = None
+    max_start_error_rad: float = 0.05
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,8 @@ class SessionOutcome:
     abort_reason: Optional[str]
     warnings: Tuple[str, ...]
     overruns: int
+    initial_q: Optional[np.ndarray] = None
+    start_error_rad: Optional[float] = None
 
 
 class RecordingBuilder:
@@ -194,24 +198,40 @@ class Session:
         self._overruns = 0
         self._fk_disabled = False
         self._warnings: List[str] = []
+        self._initial_q: Optional[np.ndarray] = None
+        self._start_error: Optional[float] = None
 
     def run(self) -> SessionOutcome:
         builder = RecordingBuilder(self._config.n_ticks)
+        self._initial_q, self._start_error = None, None
         reason = self._prepare()
         if reason is None:
             reason = self._loop(builder)
         self._arm.stop()
-        return SessionOutcome(builder.finish(), builder.completed, reason, tuple(self._warnings), self._overruns)
+        return SessionOutcome(
+            builder.finish(),
+            builder.completed,
+            reason,
+            tuple(self._warnings),
+            self._overruns,
+            self._initial_q,
+            self._start_error,
+        )
 
     def _prepare(self) -> Optional[str]:
         self._arm.stop()
+        target = droid.RESET_JOINTS if self._config.start_joints is None else self._config.start_joints
         if self._config.reset_to_start:
-            fault = self._arm.reset_to(droid.RESET_JOINTS)
+            fault = self._arm.reset_to(target)
             if fault is not None:
                 return f"reset failed: {fault.message}"
         sample = self._arm.read()
         if isinstance(sample, ArmFault):
             return f"state read before the controller start failed: {sample.message}"
+        self._initial_q = np.array(sample.q, dtype=np.float64, copy=True)
+        self._start_error = droid.joint_step_rad(sample.q, target)
+        if self._config.reset_to_start and self._start_error > self._config.max_start_error_rad:
+            return f"start pose error {self._start_error:.6f} rad > {self._config.max_start_error_rad:.6f} rad"
         self._stream = self._factory(sample.q)
         fault = self._arm.start_impedance()
         if fault is not None:
