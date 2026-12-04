@@ -9,7 +9,7 @@ Inputs are the captures from
 `reference_recordings/m2b/poly_large_{step,smooth}_{r1,r2}.npz` (+ `.json`).
 The minimum round is two replays (`neo_large_step_r1`, `neo_large_smooth_r1`,
 one per stream); the `r2` replays are the repeat needed for the noise floor.
-The replay design is frozen in `../neodroid/docs/m2.md`.
+The replay design is frozen in `../../neodroid/docs/m2.md`.
 
 **Core rule:** the station is restarted **once per reference stream**, with
 that stream's recorded `q[0]` as its position-mode reset pose. The driver runs
@@ -31,6 +31,8 @@ ab/m2b/
     poly_r1_vs_neo_r1.{md,json}     # headline A/B
     poly_r1_vs_poly_r2.{md,json}    # Polymetis run-to-run floor
     neo_r1_vs_neo_r2.{md,json}      # neodroid run-to-run floor
+    neo_large_step_track_r1.{npz,json}   # follow-up target-tracking diagnostic
+    poly_r1_vs_neo_track.{md,json}
   large_smooth/
     ... same names ...
 ```
@@ -229,8 +231,8 @@ actions, no abort). Those are deliberately looser than M2a's 0.02/0.005
 because this round commands 4× the motion; they are a sanity envelope, not the
 go/no-go on their own.
 
-The `Relative divergence (start pose removed)` section is the controller
-comparison. Read these three values:
+The `Relative divergence (start pose removed)` section is the report's
+trajectory comparison. Read these three values:
 
 | value | rule |
 |---|---|
@@ -254,10 +256,74 @@ result, not a failed test.
 
 The verdict is not the whole decision, but the report files are the evidence:
 send back all `ab/m2b/**/*.{md,json}` and the `neo_*.{npz,json}` recordings.
+If the velocity-action reports fail, run §7 before drawing a controller
+conclusion; that replay removes the feedback confound.
 
 ---
 
-## 7. Failure table
+## 7. Follow-up: target-tracking replay
+
+The first M2B run replayed the reference `v_action` stream exactly. That stream
+is Polymetis' **own closed-loop correction**, so on the neodroid plant the
+station target becomes `q_d = q_neo + 0.2 * v_ref`, which depends on the
+neodroid pose. A residual position offset after a step therefore persists and
+can grow; the reports are a velocity-action stress test, not a clean
+controller-target comparison.
+
+The `--track-target` mode sends, at every tick,
+
+```text
+v = clip((reference.q_d[k] - q_live) / 0.2, -1, 1)
+```
+
+so the station is commanded toward the reference's **absolute** `q_d`. It
+reuses the existing reference captures; only neodroid replays are new.
+
+Start each stream's station exactly as in §4.1 / §5: reset pose = that
+stream's P1 `q[0]`, driver `--no-align`. One station process per reference
+stream. Run one replay per stream (repeat if you want a noise floor):
+
+```bash
+cd /home/andy/polymetis-reference
+$PY -m polyref.neo_record \
+  --ref reference_recordings/m2b/poly_large_step_r1.npz \
+  --host 127.0.0.1 --port 50051 \
+  --out ab/m2b/large_step/neo_large_step_track_r1 --yes --no-align --track-target \
+  --notes "M2b track-target step r1; ref poly_large_step_r1; payload 1.1 kg"
+
+$PY -m polyref.compare.cli \
+  --ref reference_recordings/m2b/poly_large_step_r1.npz \
+  --new ab/m2b/large_step/neo_large_step_track_r1.npz \
+  --out ab/m2b/large_step/poly_r1_vs_neo_track --skip 2 \
+  --criteria config/m2b_criteria.json
+
+$PY -m polyref.neo_record \
+  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
+  --host 127.0.0.1 --port 50051 \
+  --out ab/m2b/large_smooth/neo_large_smooth_track_r1 --yes --no-align --track-target \
+  --notes "M2b track-target smooth r1; ref poly_large_smooth_r1; payload 1.1 kg"
+
+$PY -m polyref.compare.cli \
+  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
+  --new ab/m2b/large_smooth/neo_large_smooth_track_r1.npz \
+  --out ab/m2b/large_smooth/poly_r1_vs_neo_track --skip 2 \
+  --criteria config/m2b_criteria.json
+```
+
+Read:
+
+- `replay_mode` must be `track-target`;
+- `target_tracking.max_target_error_rad` must be small (≤ 0.005 rad). If it is
+  larger, the reference target step exceeded 0.2 rad/tick and the station
+  normalized the action; the target-tracking test is not valid for that tick.
+- The `target` section should now be near zero (the two recordings carry the
+  same absolute target), and the relative/absolute divergence is a controller
+  tracking comparison rather than feedback amplification. Apply the same
+  pre-registered M2B rules; a pass here can conclude M2B with the caveat that
+  the velocity-action replay is a stress test. A fail here points at a real
+  controller/tracking difference and should be investigated before M3.
+
+## 8. Failure table
 
 | symptom | likely cause | action |
 |---|---|---|
@@ -273,10 +339,10 @@ send back all `ab/m2b/**/*.{md,json}` and the `neo_*.{npz,json}` recordings.
 
 ---
 
-## 8. What to send back
+## 9. What to send back
 
 - `ab/m2b/large_step/**` and `ab/m2b/large_smooth/**` (reports, neo
-  recordings, start-pose JSON);
+  recordings, start-pose JSON), including the `*_track_*` follow-up files;
 - the reference `reference_recordings/m2b/*.json` start blocks and checksums;
 - driver JSON stdout for every replay (includes `completed`, `aborted`,
   `late_actions`);

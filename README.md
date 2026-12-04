@@ -15,8 +15,10 @@ A/B run.
 [V]. The small-amplitude M2a session was executed on `bb8` on 2026-12-03
 (`hold`, `step`, `smooth`); its runbooks and captures are archived under
 [`archive/m2-small/`](archive/README.md). The second, large-amplitude round
-(M2B: `large_step`, `large_smooth`, repeated for a noise floor) is prepared and
-not yet run.
+(M2B: `large_step`, `large_smooth`, repeated for a noise floor) has been run.
+The velocity-action replay fails the pre-registered rules; `--track-target` is
+the follow-up diagnostic that removed the replay-feedback confound (see
+`../../neodroid/docs/m2.md`).
 
 - **M2B reference capture?** Read
   [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md) — large-amplitude

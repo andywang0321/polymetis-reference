@@ -266,3 +266,31 @@ class TestReplayAborts(NeoRecordTestCase):
         self.assertEqual(result.completed, 0)
         self.assertIn("align tick 0: station warning: reflex", result.abort_reason or "")
         self.assertEqual(result.metadata["align"]["ticks_used"], 0)
+
+
+class TestTrackTarget(NeoRecordTestCase):
+    """``--track-target`` sends a correction toward the reference absolute q_d."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.client = FakeClient(law=True)  # starts exactly at reference.q[0]
+        self.result = self.replay(self.client, align=False, track_target=True)
+        self.rec = self.result.recording
+
+    def test_first_action_corrects_toward_the_reference_target(self) -> None:
+        expected = (self.reference.q_d[0] - TARGET) / droid.ACTION_SCALE
+        np.testing.assert_allclose(self.client.actions[0][:7], expected, atol=1e-6)
+        np.testing.assert_allclose(self.rec.q_d[0], self.reference.q_d[0], atol=1e-6)
+
+    def test_target_is_tracked_when_the_plant_follows_commands(self) -> None:
+        np.testing.assert_allclose(self.rec.q_d, self.reference.q_d, atol=1e-6)
+        self.assertLessEqual(self.result.metadata["target_tracking"]["max_target_error_rad"], 1e-6)
+
+    def test_metadata_names_the_mode(self) -> None:
+        self.assertEqual(self.result.metadata["replay_mode"], "track-target")
+        self.assertFalse(self.result.metadata["aborted"])
+
+    def test_target_tracking_does_not_change_velocity_replay_metadata(self) -> None:
+        default = self.replay(FakeClient(law=True), align=False)
+        self.assertEqual(default.metadata["replay_mode"], "velocity-action")
+        self.assertNotIn("target_tracking", default.metadata)

@@ -7,7 +7,7 @@ payload were already accepted, and this round asks whether the two controllers
 stay close when the same action stream moves the arm 3–4× farther and faster.
 
 The design and decision rules are frozen in
-`../neodroid/docs/m2.md`; the replay side is
+`../../neodroid/docs/m2.md`; the replay side is
 [`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md).
 
 **Status (2026-12-03).** Prepared, not yet executed. The image, container
@@ -38,6 +38,10 @@ safety envelope is already proven on this cell. The larger amplitude already
 increases the dynamic demand; a stretched start is a separate follow-up that
 needs its own low-amplitude safety check. The start pose is a file, so that
 follow-up will not require a code change.
+
+The target-tracking follow-up in
+[`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md) §7 reuses these captures; no new
+Polymetis reference session is needed for it.
 
 ---
 

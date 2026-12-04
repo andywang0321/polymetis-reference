@@ -31,6 +31,8 @@ TICK_KEY, STATE_KEY = "neodroid/tick", "neodroid/t_capture_ns"
 LATE_ACTION = "late_action"
 ALIGN_TOLERANCE_RAD = 0.005
 MAX_ALIGN_TICKS = 60
+TRACK_TARGET = "track-target"
+VELOCITY_ACTION = "velocity-action"
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,15 @@ class RunOutcome:
     ticks_used: int = 0
     initial_error_rad: Optional[float] = None
     final_error_rad: Optional[float] = None
+
+
+def target_tracking_metadata(reference: Recording, outcome: RunOutcome) -> Dict[str, Any]:
+    """Compare reconstructed targets with the reference absolute targets."""
+    n = min(len(reference), len(outcome.recording))
+    if n == 0:
+        return {"enabled": True, "max_target_error_rad": None}
+    error = float(np.max(np.abs(outcome.recording.q_d[:n] - reference.q_d[:n])))
+    return {"enabled": True, "max_target_error_rad": round(error, 6)}
 
 
 @dataclass
@@ -133,6 +144,15 @@ def _align(
     return None, late_actions, ticks, error
 
 
+def _velocity_for_tick(reference: Recording, tick: int, q_measured: np.ndarray, track_target: bool) -> np.ndarray:
+    """The action to send: the reference action, or a correction toward its absolute target."""
+    if not track_target:
+        return np.asarray(reference.v_action[tick], dtype=np.float64)
+    target = np.asarray(reference.q_d[tick], dtype=np.float64)
+    correction = (target - np.asarray(q_measured, dtype=np.float64)) / droid.ACTION_SCALE
+    return np.clip(correction, -1.0, 1.0)
+
+
 def _row(
     reference: Recording,
     tick: int,
@@ -163,7 +183,7 @@ def _record(
     """Send every reference action after recording its before-state; returns ``(abort, late_actions)``."""
     clock = settings.clock
     for tick in range(len(reference)):
-        velocity = np.asarray(reference.v_action[tick], dtype=np.float64)
+        velocity = _velocity_for_tick(reference, tick, state.q, settings.track_target)
         q_d = state.q + droid.ACTION_SCALE * droid.normalize_velocity(velocity)
         action = [float(value) for value in velocity] + [_gripper(reference, tick)]
         t_start = clock()

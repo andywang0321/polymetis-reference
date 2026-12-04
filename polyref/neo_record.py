@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Union
 import numpy as np
 
 from . import droid, neo_replay, recording
+from .neo_args import alignment_args
 from .neo_replay import ALIGN_TOLERANCE_RAD, MAX_ALIGN_TICKS
 
 MODE = "replay-neodroid"
@@ -45,6 +46,7 @@ class ReplayConfig:
     align_tolerance_rad: float = ALIGN_TOLERANCE_RAD
     max_align_ticks: int = MAX_ALIGN_TICKS
     max_start_error_rad: float = 0.01
+    track_target: bool = False
     clock: Callable[[], int] = time.monotonic_ns
 
 
@@ -152,6 +154,8 @@ def replay(
     """
     outcome = neo_replay.run(reference, config, client)
     meta = _with_outcome(meta, reference, config, outcome)
+    if config.track_target:
+        meta["target_tracking"] = neo_replay.target_tracking_metadata(reference, outcome)
     return ReplayResult(outcome.recording, meta, outcome.completed, len(reference), outcome.abort)
 
 
@@ -176,25 +180,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=ALIGN_TOLERANCE_RAD,
         help=f"Start-pose alignment tolerance [rad] (default {ALIGN_TOLERANCE_RAD}).",
     )
-    _start_pose_args(parser)
+    alignment_args(parser)
     parser.add_argument("--yes", action="store_true", help="Skip the safety confirmation (the replay moves the arm).")
     return parser
-
-
-def _start_pose_args(parser: argparse.ArgumentParser) -> None:
-    """The alignment and start-pose gate flags."""
-    parser.add_argument(
-        "--max-align-ticks",
-        type=int,
-        default=MAX_ALIGN_TICKS,
-        help=f"Start-pose alignment tick budget (default {MAX_ALIGN_TICKS}).",
-    )
-    parser.add_argument(
-        "--max-start-error",
-        type=float,
-        default=0.01,
-        help="Abort when the post-reset pose is farther than this from reference.q[0] [rad].",
-    )
 
 
 def _config_from_args(args: argparse.Namespace) -> ReplayConfig:
@@ -211,6 +199,7 @@ def _config_from_args(args: argparse.Namespace) -> ReplayConfig:
         align_tolerance_rad=args.align_tolerance,
         max_align_ticks=args.max_align_ticks,
         max_start_error_rad=getattr(args, "max_start_error", 0.01),
+        track_target=bool(getattr(args, "track_target", False)),
     )
 
 
@@ -246,6 +235,7 @@ def _metadata_seed(config: ReplayConfig, reference_meta: Dict[str, Any]) -> Dict
     """Driver-level metadata; :func:`replay` adds the outcome fields."""
     return {
         "mode": MODE,
+        "replay_mode": neo_replay.TRACK_TARGET if config.track_target else neo_replay.VELOCITY_ACTION,
         "reference": {key: reference_meta.get(key) for key in REFERENCE_KEYS},
         "station": {"host": config.host, "port": config.port},
         "rate_hz": config.rate_hz,

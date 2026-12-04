@@ -108,9 +108,24 @@ Other checks, all across the three recordings:
 
 ---
 
-## 2026-12-04 — reference session 2 (M2B large amplitude) — pending
+## 2026-12-04 — reference session 2 (M2B large amplitude)
 
-To be recorded with [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md):
-`poly_large_step_{r1,r2}` and `poly_large_smooth_{r1,r2}` under
-`reference_recordings/m2b/`. Replace this placeholder with the run table,
-checksums, and any aborts after the session.
+**Result: PASS capture.** `large_step` and `large_smooth`, each recorded twice,
+completed with no aborts, no robot errors, and no late command streaks. The
+neodroid A/B that used these streams is a separate result; see
+`../../neodroid/docs/m2.md`.
+
+### Captures
+
+| file | ticks | start error | sha256 |
+|---|---:|---:|---|
+| `reference_recordings/m2b/poly_large_step_r1.npz` | 298 | 0.0222 rad | `bc6ca551f06c97a861bab0b0b1531e83052b8a71f8aaa3c96a01b40b0bb19bef` |
+| `reference_recordings/m2b/poly_large_step_r2.npz` | 298 | 0.0246 rad | `a3f63b7332ed4bfa773b8215b36d5402100ecde377a3f4ab4cc55d0a80610d3f` |
+| `reference_recordings/m2b/poly_large_smooth_r1.npz` | 450 | 0.0244 rad | `3b625b7789c1b33e96b79a8e9d655c6e491feface8085077bcb4605ffdc8eb79` |
+| `reference_recordings/m2b/poly_large_smooth_r2.npz` | 450 | 0.0168 rad | `4618910d8838c8011499db4027163dfb4fd8c8f9b2bbcb69b63dc17bc9896b28` |
+
+Streams: `large_step` = 0.20 rad steps, 12 ticks held, 10 settle; `large_smooth`
+= 4× amplitude, 2× frequency, seed 7, 30 s. Both started from
+`config/m2b_start_pose.json`; the actual position-reset residuals are the
+`start_error` column above. Preflight passed in all four runs; `error_ticks` was
+0. Logs and checksums are in `reference_recordings/m2b/logs_and_sha256sum.txt`.

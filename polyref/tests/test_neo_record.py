@@ -221,10 +221,22 @@ class TestConfigAndCli(unittest.TestCase):
         self.assertEqual((defaults.align, defaults.align_tolerance_rad, defaults.max_align_ticks), (True, 0.005, 60))
         custom = neo_record._config_from_args(
             parser.parse_args(
-                ["--ref", "r.npz", "--out", "o", "--no-align", "--align-tolerance", "0.01", "--max-align-ticks", "7"]
+                [
+                    "--ref",
+                    "r.npz",
+                    "--out",
+                    "o",
+                    "--no-align",
+                    "--align-tolerance",
+                    "0.01",
+                    "--max-align-ticks",
+                    "7",
+                    "--track-target",
+                ]
             )
         )
         self.assertEqual((custom.align, custom.align_tolerance_rad, custom.max_align_ticks), (False, 0.01, 7))
+        self.assertTrue(custom.track_target)
 
     def test_no_threepio_import_at_module_import(self) -> None:
         self.assertNotIn("threepio", sys.modules)
