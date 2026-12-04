@@ -42,28 +42,48 @@ PY=/home/andy/neodroid/.venv/bin/python
 mkdir -p ab
 ```
 
-## 3. Start the station
+## 3. Run one stream at a time (station restart per stream)
 
-```bash
-cd /home/andy/neodroid
-.venv/bin/artoo --config artoo.toml
-```
+The station now resets in **position mode to the reference stream's start
+pose**, so it must be started once per stream with that pose. Use
+`--no-align`: the M2.1 velocity-action preposition cannot close the ~0.03 rad
+start gap because it sits inside the torque controller's stiction band (the
+hardware probe showed 60 ticks with no motion). The position-mode reset lands
+within ~0.0005 rad.
 
-Wait for `serving on ws://... at 15 Hz`. Leave it running.
+For each stream:
 
-## 4. Replay and compare, in this order
+1. Stop any running station (Ctrl-C, wait for `artoo: stopped`).
+2. Extract the stream's reference start pose (validation shell):
 
-Run from the validation repo (the directory with the reference recordings).
-Each replay starts with `reset()`, then prepositions to the reference
-recording's start pose (a few small moves, tolerance 0.005 rad) so both runs
-begin from the same state; `--no-align` skips that for debugging. The driver
-prompts for confirmation unless `--yes` is passed; keep the e-stop in hand.
+   ```bash
+   Q=$($PY -c "import json, numpy as np; print(json.dumps(np.load('reference_recordings/poly_hold.npz')['q'][0].tolist()))")
+   echo "$Q"
+   ```
+
+3. Start the station with that pose (neodroid shell):
+
+   ```bash
+   cd /home/andy/neodroid
+   .venv/bin/artoo --config artoo.toml --reset-joints "$Q"
+   ```
+
+   Wait for `serving on ws://... at 15 Hz`.
+
+4. Replay and compare in the validation shell with `--no-align`.
+5. Stop the station.
+
+After each replay, check `ab/neo_<stream>.json` → `align.initial_error_rad`
+(should be ~0.0005 rad after the position reset; a larger value means the
+station was started without `--reset-joints` or not restarted).
 
 **Hold (zero motion, safest).**
 
 ```bash
+# validation shell: Q=$(... poly_hold.npz ...)
+# station: .venv/bin/artoo --config artoo.toml --reset-joints "$Q"
 $PY -m polyref.neo_record --ref reference_recordings/poly_hold.npz \
-  --host 127.0.0.1 --port 50051 --out ab/neo_hold --yes \
+  --host 127.0.0.1 --port 50051 --out ab/neo_hold --yes --no-align \
   --notes "M2 hold; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.compare.cli --ref reference_recordings/poly_hold.npz \
@@ -73,8 +93,10 @@ $PY -m polyref.compare.cli --ref reference_recordings/poly_hold.npz \
 **Smooth (moving target, ~20 s).**
 
 ```bash
+# validation shell: Q=$(... poly_smooth.npz ...)
+# station restart: .venv/bin/artoo --config artoo.toml --reset-joints "$Q"
 $PY -m polyref.neo_record --ref reference_recordings/poly_smooth.npz \
-  --host 127.0.0.1 --port 50051 --out ab/neo_smooth --yes \
+  --host 127.0.0.1 --port 50051 --out ab/neo_smooth --yes --no-align \
   --notes "M2 smooth; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.compare.cli --ref reference_recordings/poly_smooth.npz \
@@ -84,15 +106,15 @@ $PY -m polyref.compare.cli --ref reference_recordings/poly_smooth.npz \
 **Step (largest motion).**
 
 ```bash
+# validation shell: Q=$(... poly_step.npz ...)
+# station restart: .venv/bin/artoo --config artoo.toml --reset-joints "$Q"
 $PY -m polyref.neo_record --ref reference_recordings/poly_step.npz \
-  --host 127.0.0.1 --port 50051 --out ab/neo_step --yes \
+  --host 127.0.0.1 --port 50051 --out ab/neo_step --yes --no-align \
   --notes "M2 step; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.compare.cli --ref reference_recordings/poly_step.npz \
   --new ab/neo_step.npz --out ab/step --skip 2
 ```
-
-Stop the station with Ctrl-C afterwards (`artoo: stopped`).
 
 ## 5. What to send back
 
@@ -119,7 +141,9 @@ needs recalibrating.
 | compare: `verdict.pass` false with small `max_abs_q` | criteria tuned too tightly | send the report; tune criteria only after reviewing all three streams |
 | replay length mismatch | station aborted early | check `aborted`/`abort_reason` in the replay `.json` |
 | arm does not move on step | reset/reflex before the session | re-run the M1 `hardware_check.py`, then retry |
-| driver aborts with `align` in the reason | the arm cannot reach the reference start pose within 60 ticks | check the station reset/reflex, then retry; `--align-tolerance 0.01` if the pose is just outside tolerance |
+| driver aborts with `align failed` | `--no-align` was omitted; velocity-action alignment cannot close the stiction gap | restart the station with `--reset-joints "$Q"` and pass `--no-align` |
+| `align.initial_error_rad` is large | station was not restarted with the stream's `--reset-joints` pose | stop it, re-extract `Q`, restart with the flag, rerun |
+| arm moves to the wrong reset pose | stale station process from the previous stream | restart the station for each stream; only one reset pose per process |
 
 Only one client and one FCI owner at a time. Never run Polymetis alongside
 `artoo`.
