@@ -119,13 +119,13 @@ neodroid A/B that used these streams is a separate result; see
 
 | file | ticks | start error | sha256 |
 |---|---:|---:|---|
-| `reference_recordings/m2b/poly_large_step_r1.npz` | 298 | 0.0222 rad | `bc6ca551f06c97a861bab0b0b1531e83052b8a71f8aaa3c96a01b40b0bb19bef` |
-| `reference_recordings/m2b/poly_large_step_r2.npz` | 298 | 0.0246 rad | `a3f63b7332ed4bfa773b8215b36d5402100ecde377a3f4ab4cc55d0a80610d3f` |
-| `reference_recordings/m2b/poly_large_smooth_r1.npz` | 450 | 0.0244 rad | `3b625b7789c1b33e96b79a8e9d655c6e491feface8085077bcb4605ffdc8eb79` |
-| `reference_recordings/m2b/poly_large_smooth_r2.npz` | 450 | 0.0168 rad | `4618910d8838c8011499db4027163dfb4fd8c8f9b2bbcb69b63dc17bc9896b28` |
+| `archive/m2b/reference_recordings/poly_large_step_r1.npz` | 298 | 0.0222 rad | `bc6ca551f06c97a861bab0b0b1531e83052b8a71f8aaa3c96a01b40b0bb19bef` |
+| `archive/m2b/reference_recordings/poly_large_step_r2.npz` | 298 | 0.0246 rad | `a3f63b7332ed4bfa773b8215b36d5402100ecde377a3f4ab4cc55d0a80610d3f` |
+| `archive/m2b/reference_recordings/poly_large_smooth_r1.npz` | 450 | 0.0244 rad | `3b625b7789c1b33e96b79a8e9d655c6e491feface8085077bcb4605ffdc8eb79` |
+| `archive/m2b/reference_recordings/poly_large_smooth_r2.npz` | 450 | 0.0168 rad | `4618910d8838c8011499db4027163dfb4fd8c8f9b2bbcb69b63dc17bc9896b28` |
 
 Streams: `large_step` = 0.20 rad steps, 12 ticks held, 10 settle; `large_smooth`
 = 4× amplitude, 2× frequency, seed 7, 30 s. Both started from
 `config/m2b_start_pose.json`; the actual position-reset residuals are the
 `start_error` column above. Preflight passed in all four runs; `error_ticks` was
-0. Logs and checksums are in `reference_recordings/m2b/logs_and_sha256sum.txt`.
+0. Logs and checksums are in `archive/m2b/reference_recordings/logs_and_sha256sum.txt`.

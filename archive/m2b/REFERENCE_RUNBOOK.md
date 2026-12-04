@@ -7,12 +7,12 @@ payload were already accepted, and this round asks whether the two controllers
 stay close when the same action stream moves the arm 3–4× farther and faster.
 
 The design and decision rules are frozen in
-`../../neodroid/docs/m2.md`; the replay side is
-[`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md).
+`../../../neodroid/docs/m2.md`; the replay side is
+[`AB_RUNBOOK.md`](AB_RUNBOOK.md).
 
 **Status (2026-12-03).** Prepared, not yet executed. The image, container
 procedure, preflight, and failure modes below were all exercised in the
-small-amplitude session recorded in [`SESSIONS.md`](SESSIONS.md). The new
+small-amplitude session recorded in [`SESSIONS.md`](../../SESSIONS.md). The new
 streams use the same recorder with the added `--start-joints`,
 `--step-hold-ticks`, `--step-settle-ticks`, `--smooth-amplitude-scale`, and
 `--smooth-frequency-scale` options.
@@ -40,7 +40,7 @@ needs its own low-amplitude safety check. The start pose is a file, so that
 follow-up will not require a code change.
 
 The target-tracking follow-up in
-[`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md) §7 reuses these captures; no new
+[`AB_RUNBOOK.md`](AB_RUNBOOK.md) §7 reuses these captures; no new
 Polymetis reference session is needed for it.
 
 ---
@@ -52,7 +52,7 @@ Polymetis reference session is needed for it.
 | validation repo on `bb8` | `/home/andy/polymetis-reference` |
 | recorder working directory inside the container | `/work` (bind mount of the repo) |
 | reference image | `droid_reference` (already built) |
-| output directory | `/work/reference_recordings/m2b/` → host `/home/andy/polymetis-reference/reference_recordings/m2b/` |
+| output directory | `/work/archive/m2b/reference_recordings/` → host `/home/andy/polymetis-reference/archive/m2b/reference_recordings/` |
 | start pose | `/work/config/m2b_start_pose.json` |
 | criteria (for the later replay) | `/work/config/m2b_criteria.json` |
 
@@ -128,7 +128,7 @@ mkdir -p /work/reference_recordings/m2b
 python -m polyref.cli --mode step \
   --step-amplitude 0.20 --step-hold-ticks 12 --step-settle-ticks 10 \
   --start-joints /work/config/m2b_start_pose.json \
-  --out /work/reference_recordings/m2b/poly_large_step_r1 --yes \
+  --out /work/archive/m2b/reference_recordings/poly_large_step_r1 --yes \
   --notes "M2b large step r1; amp 0.20 rad; start droid reset; payload 1.1 kg; image droid_reference"
 ```
 
@@ -145,7 +145,7 @@ Run the **same command** with `_r2`:
 python -m polyref.cli --mode step \
   --step-amplitude 0.20 --step-hold-ticks 12 --step-settle-ticks 10 \
   --start-joints /work/config/m2b_start_pose.json \
-  --out /work/reference_recordings/m2b/poly_large_step_r2 --yes \
+  --out /work/archive/m2b/reference_recordings/poly_large_step_r2 --yes \
   --notes "M2b large step r2; amp 0.20 rad; start droid reset; payload 1.1 kg; image droid_reference"
 ```
 
@@ -155,7 +155,7 @@ python -m polyref.cli --mode step \
 python -m polyref.cli --mode smooth --duration 30 \
   --smooth-amplitude-scale 4 --smooth-frequency-scale 2 --seed 7 \
   --start-joints /work/config/m2b_start_pose.json \
-  --out /work/reference_recordings/m2b/poly_large_smooth_r1 --yes \
+  --out /work/archive/m2b/reference_recordings/poly_large_smooth_r1 --yes \
   --notes "M2b large smooth r1; 4x amplitude 2x frequency; seed 7; start droid reset; payload 1.1 kg; image droid_reference"
 ```
 
@@ -169,7 +169,7 @@ inside the proven workspace; stop if the z-floor or joint-margin guard aborts.
 python -m polyref.cli --mode smooth --duration 30 \
   --smooth-amplitude-scale 4 --smooth-frequency-scale 2 --seed 7 \
   --start-joints /work/config/m2b_start_pose.json \
-  --out /work/reference_recordings/m2b/poly_large_smooth_r2 --yes \
+  --out /work/archive/m2b/reference_recordings/poly_large_smooth_r2 --yes \
   --notes "M2b large smooth r2; 4x amplitude 2x frequency; seed 7; start droid reset; payload 1.1 kg; image droid_reference"
 ```
 
@@ -182,7 +182,7 @@ python - <<'PY'
 import json
 for name in ("poly_large_step_r1", "poly_large_step_r2",
              "poly_large_smooth_r1", "poly_large_smooth_r2"):
-    m = json.load(open(f"/work/reference_recordings/m2b/{name}.json"))
+    m = json.load(open(f"/work/archive/m2b/reference_recordings/{name}.json"))
     print(name, {
         "planned": m.get("n_ticks_planned"),
         "completed": m.get("completed_ticks"),
@@ -226,7 +226,7 @@ Then exit the container. The arm stays where it is; that is expected.
 
 ## 6. What to send back
 
-- `/home/andy/polymetis-reference/reference_recordings/m2b/*.{npz,json}`
+- `/home/andy/polymetis-reference/archive/m2b/reference_recordings/*.{npz,json}`
 - the `sha256sum` output;
 - any abort/reflex text from the station or the container.
 

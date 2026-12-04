@@ -1,8 +1,8 @@
-# Archive — completed M2a material
+# Archive — completed M2 material
 
-This directory holds the small-amplitude M2a round and the procedures that
-produced it. It is read-only history: use the current top-level runbooks for
-new work.
+This directory holds the completed M2a and M2B rounds and the procedures that
+produced them. It is read-only history; M2 is closed and new work starts from
+the current neodroid/M3 documentation.
 
 | path | what it is |
 |---|---|
@@ -12,11 +12,9 @@ new work.
 | `m2-small/ab/` | aligned small-amplitude A/B result (start-pose fixed, M2.1/M2.2) |
 | `m2-small/reference_recordings/` | small `poly_hold/step/smooth` captures |
 | `m2-small/outputs/` | Hydra launch provenance for the 2026-12-03 reference session |
+| `m2b/REFERENCE_RUNBOOK.md` | large-amplitude Polymetis capture procedure |
+| `m2b/AB_RUNBOOK.md` | large-amplitude neodroid replay and comparison |
+| `m2b/reference_recordings/` | large `poly_large_*` captures and checksums |
+| `m2b/ab/` | large-round reports and neodroid recordings |
 
-Current procedures live in:
-
-- [`../M2B_REFERENCE_RUNBOOK.md`](../M2B_REFERENCE_RUNBOOK.md) — large-amplitude
-  Polymetis captures;
-- [`../M2B_AB_RUNBOOK.md`](../M2B_AB_RUNBOOK.md) — large-amplitude neodroid replay
-  and comparison;
-- [`../SESSIONS.md`](../SESSIONS.md) — session records and checksums.
+Current records live in [`../SESSIONS.md`](../SESSIONS.md).

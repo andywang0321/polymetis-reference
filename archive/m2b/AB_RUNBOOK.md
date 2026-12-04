@@ -5,11 +5,11 @@ through the real `neodroid` station and compares trajectories. It is the
 second M2 round; the small `hold`/`step`/`smooth` round stays as M2a evidence.
 
 Inputs are the captures from
-[`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md):
-`reference_recordings/m2b/poly_large_{step,smooth}_{r1,r2}.npz` (+ `.json`).
+[`REFERENCE_RUNBOOK.md`](REFERENCE_RUNBOOK.md):
+`archive/m2b/reference_recordings/poly_large_{step,smooth}_{r1,r2}.npz` (+ `.json`).
 The minimum round is two replays (`neo_large_step_r1`, `neo_large_smooth_r1`,
 one per stream); the `r2` replays are the repeat needed for the noise floor.
-The replay design is frozen in `../../neodroid/docs/m2.md`.
+The replay design is frozen in `../../../neodroid/docs/m2.md`.
 
 **Core rule:** the station is restarted **once per reference stream**, with
 that stream's recorded `q[0]` as its position-mode reset pose. The driver runs
@@ -23,7 +23,7 @@ station process because every `reset()` returns to the same configured pose.
 Create these on `bb8` (the `.npz`/`.json` recordings are written here):
 
 ```text
-ab/m2b/
+archive/m2b/ab/
   large_step/
     reference_start_q.json          # P1's q[0], used by the station
     neo_large_step_r1.{npz,json}
@@ -38,7 +38,7 @@ ab/m2b/
 ```
 
 `ab/` is git-ignored. Keep the reference recordings under
-`reference_recordings/m2b/` and send both directories back.
+`archive/m2b/reference_recordings/` and send both directories back.
 
 ---
 
@@ -63,7 +63,7 @@ One interpreter does both sides: the neodroid venv has `threepio` + numpy, and
 cd /home/andy/polymetis-reference
 export PYTHONPATH=/home/andy/polymetis-reference
 PY=/home/andy/neodroid/.venv/bin/python
-mkdir -p ab/m2b/large_step ab/m2b/large_smooth
+mkdir -p archive/m2b/ab/large_step archive/m2b/ab/large_smooth
 ```
 
 ---
@@ -74,16 +74,16 @@ mkdir -p ab/m2b/large_step ab/m2b/large_smooth
 
 ```bash
 cd /home/andy/polymetis-reference
-Q=$($PY -c "import json, numpy as np; print(json.dumps(np.load('reference_recordings/m2b/poly_large_step_r1.npz')['q'][0].tolist()))")
-printf '%s\n' "$Q" > ab/m2b/large_step/reference_start_q.json
-cat ab/m2b/large_step/reference_start_q.json
+Q=$($PY -c "import json, numpy as np; print(json.dumps(np.load('archive/m2b/reference_recordings/poly_large_step_r1.npz')['q'][0].tolist()))")
+printf '%s\n' "$Q" > archive/m2b/ab/large_step/reference_start_q.json
+cat archive/m2b/ab/large_step/reference_start_q.json
 ```
 
 Start the station in a second shell, with **that** pose:
 
 ```bash
 cd /home/andy/neodroid
-.venv/bin/artoo --config artoo.toml --reset-joints "$(cat /home/andy/polymetis-reference/ab/m2b/large_step/reference_start_q.json)"
+.venv/bin/artoo --config artoo.toml --reset-joints "$(cat /home/andy/polymetis-reference/archive/m2b/ab/large_step/reference_start_q.json)"
 ```
 
 Wait for `artoo: serving on ws://... at 15 Hz`. Do not start a second station
@@ -103,8 +103,8 @@ cd /home/andy/polymetis-reference
 $PY - <<'PY'
 import numpy as np
 for stream in ("large_step", "large_smooth"):
-    p1 = np.load(f"reference_recordings/m2b/poly_{stream}_r1.npz")["q"][0]
-    p2 = np.load(f"reference_recordings/m2b/poly_{stream}_r2.npz")["q"][0]
+    p1 = np.load(f"archive/m2b/reference_recordings/poly_{stream}_r1.npz")["q"][0]
+    p2 = np.load(f"archive/m2b/reference_recordings/poly_{stream}_r2.npz")["q"][0]
     print(stream, "max |q0_r1 - q0_r2| =", round(float(np.max(np.abs(p1 - p2))), 5), "rad")
 PY
 ```
@@ -119,15 +119,15 @@ In the validation shell:
 ```bash
 cd /home/andy/polymetis-reference
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_step/neo_large_step_r1 --yes --no-align \
+  --out archive/m2b/ab/large_step/neo_large_step_r1 --yes --no-align \
   --notes "M2b large step neo r1; ref poly_large_step_r1; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_step/neo_large_step_r2 --yes --no-align \
+  --out archive/m2b/ab/large_step/neo_large_step_r2 --yes --no-align \
   --notes "M2b large step neo r2; ref poly_large_step_r1; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 ```
 
@@ -145,22 +145,22 @@ Stop the station (Ctrl-C, wait for `artoo: stopped`) before the smooth stream.
 ```bash
 cd /home/andy/polymetis-reference
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
-  --new ab/m2b/large_step/neo_large_step_r1.npz \
-  --out ab/m2b/large_step/poly_r1_vs_neo_r1 --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
+  --new archive/m2b/ab/large_step/neo_large_step_r1.npz \
+  --out archive/m2b/ab/large_step/poly_r1_vs_neo_r1 --skip 2 \
   --criteria config/m2b_criteria.json
 
 # Run these two only if you recorded the repeats (r2/n2):
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
-  --new reference_recordings/m2b/poly_large_step_r2.npz \
-  --out ab/m2b/large_step/poly_r1_vs_poly_r2 --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
+  --new archive/m2b/reference_recordings/poly_large_step_r2.npz \
+  --out archive/m2b/ab/large_step/poly_r1_vs_poly_r2 --skip 2 \
   --criteria config/m2b_criteria.json
 
 $PY -m polyref.compare.cli \
-  --ref ab/m2b/large_step/neo_large_step_r1.npz \
-  --new ab/m2b/large_step/neo_large_step_r2.npz \
-  --out ab/m2b/large_step/neo_r1_vs_neo_r2 --skip 2 \
+  --ref archive/m2b/ab/large_step/neo_large_step_r1.npz \
+  --new archive/m2b/ab/large_step/neo_large_step_r2.npz \
+  --out archive/m2b/ab/large_step/neo_r1_vs_neo_r2 --skip 2 \
   --criteria config/m2b_criteria.json
 ```
 
@@ -172,15 +172,15 @@ Repeat §4 with `large_smooth` substituted everywhere:
 
 ```bash
 cd /home/andy/polymetis-reference
-Q=$($PY -c "import json, numpy as np; print(json.dumps(np.load('reference_recordings/m2b/poly_large_smooth_r1.npz')['q'][0].tolist()))")
-printf '%s\n' "$Q" > ab/m2b/large_smooth/reference_start_q.json
+Q=$($PY -c "import json, numpy as np; print(json.dumps(np.load('archive/m2b/reference_recordings/poly_large_smooth_r1.npz')['q'][0].tolist()))")
+printf '%s\n' "$Q" > archive/m2b/ab/large_smooth/reference_start_q.json
 ```
 
 Restart the station with the smooth pose:
 
 ```bash
 cd /home/andy/neodroid
-.venv/bin/artoo --config artoo.toml --reset-joints "$(cat /home/andy/polymetis-reference/ab/m2b/large_smooth/reference_start_q.json)"
+.venv/bin/artoo --config artoo.toml --reset-joints "$(cat /home/andy/polymetis-reference/archive/m2b/ab/large_smooth/reference_start_q.json)"
 ```
 
 Then replay and compare (the stream is 450 ticks / 30 s):
@@ -188,34 +188,34 @@ Then replay and compare (the stream is 450 ticks / 30 s):
 ```bash
 cd /home/andy/polymetis-reference
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_smooth/neo_large_smooth_r1 --yes --no-align \
+  --out archive/m2b/ab/large_smooth/neo_large_smooth_r1 --yes --no-align \
   --notes "M2b large smooth neo r1; ref poly_large_smooth_r1; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_smooth/neo_large_smooth_r2 --yes --no-align \
+  --out archive/m2b/ab/large_smooth/neo_large_smooth_r2 --yes --no-align \
   --notes "M2b large smooth neo r2; ref poly_large_smooth_r1; payload 1.1 kg; franky 2.1.0+libfranka.0.9.2"
 
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
-  --new ab/m2b/large_smooth/neo_large_smooth_r1.npz \
-  --out ab/m2b/large_smooth/poly_r1_vs_neo_r1 --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
+  --new archive/m2b/ab/large_smooth/neo_large_smooth_r1.npz \
+  --out archive/m2b/ab/large_smooth/poly_r1_vs_neo_r1 --skip 2 \
   --criteria config/m2b_criteria.json
 
 # Run these two only if you recorded the repeats (r2/n2):
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
-  --new reference_recordings/m2b/poly_large_smooth_r2.npz \
-  --out ab/m2b/large_smooth/poly_r1_vs_poly_r2 --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
+  --new archive/m2b/reference_recordings/poly_large_smooth_r2.npz \
+  --out archive/m2b/ab/large_smooth/poly_r1_vs_poly_r2 --skip 2 \
   --criteria config/m2b_criteria.json
 
 $PY -m polyref.compare.cli \
-  --ref ab/m2b/large_smooth/neo_large_smooth_r1.npz \
-  --new ab/m2b/large_smooth/neo_large_smooth_r2.npz \
-  --out ab/m2b/large_smooth/neo_r1_vs_neo_r2 --skip 2 \
+  --ref archive/m2b/ab/large_smooth/neo_large_smooth_r1.npz \
+  --new archive/m2b/ab/large_smooth/neo_large_smooth_r2.npz \
+  --out archive/m2b/ab/large_smooth/neo_r1_vs_neo_r2 --skip 2 \
   --criteria config/m2b_criteria.json
 ```
 
@@ -255,7 +255,7 @@ seeing the data. If a run hits a safety guard, record it; a guard trip is a
 result, not a failed test.
 
 The verdict is not the whole decision, but the report files are the evidence:
-send back all `ab/m2b/**/*.{md,json}` and the `neo_*.{npz,json}` recordings.
+send back all `archive/m2b/ab/**/*.{md,json}` and the `neo_*.{npz,json}` recordings.
 If the velocity-action reports fail, run §7 before drawing a controller
 conclusion; that replay removes the feedback confound.
 
@@ -286,27 +286,27 @@ stream. Run one replay per stream (repeat if you want a noise floor):
 ```bash
 cd /home/andy/polymetis-reference
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_step/neo_large_step_track_r1 --yes --no-align --track-target \
+  --out archive/m2b/ab/large_step/neo_large_step_track_r1 --yes --no-align --track-target \
   --notes "M2b track-target step r1; ref poly_large_step_r1; payload 1.1 kg"
 
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_step_r1.npz \
-  --new ab/m2b/large_step/neo_large_step_track_r1.npz \
-  --out ab/m2b/large_step/poly_r1_vs_neo_track --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_step_r1.npz \
+  --new archive/m2b/ab/large_step/neo_large_step_track_r1.npz \
+  --out archive/m2b/ab/large_step/poly_r1_vs_neo_track --skip 2 \
   --criteria config/m2b_criteria.json
 
 $PY -m polyref.neo_record \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
   --host 127.0.0.1 --port 50051 \
-  --out ab/m2b/large_smooth/neo_large_smooth_track_r1 --yes --no-align --track-target \
+  --out archive/m2b/ab/large_smooth/neo_large_smooth_track_r1 --yes --no-align --track-target \
   --notes "M2b track-target smooth r1; ref poly_large_smooth_r1; payload 1.1 kg"
 
 $PY -m polyref.compare.cli \
-  --ref reference_recordings/m2b/poly_large_smooth_r1.npz \
-  --new ab/m2b/large_smooth/neo_large_smooth_track_r1.npz \
-  --out ab/m2b/large_smooth/poly_r1_vs_neo_track --skip 2 \
+  --ref archive/m2b/reference_recordings/poly_large_smooth_r1.npz \
+  --new archive/m2b/ab/large_smooth/neo_large_smooth_track_r1.npz \
+  --out archive/m2b/ab/large_smooth/poly_r1_vs_neo_track --skip 2 \
   --criteria config/m2b_criteria.json
 ```
 
@@ -341,9 +341,9 @@ Read:
 
 ## 9. What to send back
 
-- `ab/m2b/large_step/**` and `ab/m2b/large_smooth/**` (reports, neo
+- `archive/m2b/ab/large_step/**` and `archive/m2b/ab/large_smooth/**` (reports, neo
   recordings, start-pose JSON), including the `*_track_*` follow-up files;
-- the reference `reference_recordings/m2b/*.json` start blocks and checksums;
+- the reference `archive/m2b/reference_recordings/*.json` start blocks and checksums;
 - driver JSON stdout for every replay (includes `completed`, `aborted`,
   `late_actions`);
 - any station reflex/abort text.

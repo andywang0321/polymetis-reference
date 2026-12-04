@@ -21,15 +21,14 @@ follow-up removed the replay-feedback confound and passes (smooth clean; step
 with one documented target-saturation tick). See
 `../../neodroid/docs/m2.md`.
 
-- **M2B reference capture?** Read
-  [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md) — large-amplitude
-  Polymetis sessions on `bb8`.
-- **M2B A/B?** Read [`M2B_AB_RUNBOOK.md`](M2B_AB_RUNBOOK.md) — replay the
-  large streams through `neodroid` and compare, with the pre-registered
-  decision rules.
+- **M2B reference capture?** Archived:
+  [`archive/m2b/REFERENCE_RUNBOOK.md`](archive/m2b/REFERENCE_RUNBOOK.md).
+- **M2B A/B?** Archived:
+  [`archive/m2b/AB_RUNBOOK.md`](archive/m2b/AB_RUNBOOK.md).
 - **What did the hardware sessions produce?** [`SESSIONS.md`](SESSIONS.md)
   records each capture, its provenance, checksums, and data-quality caveats.
-- **Old small-amplitude round?** [`archive/README.md`](archive/README.md).
+  The M2B captures are archived under `archive/m2b/reference_recordings/`.
+- **All archived M2 material:** [`archive/README.md`](archive/README.md).
 - **Just want the model of the work?** `polyref/droid.py` and
   `polyref/law.py` hold DROID's constants and controller law;
   `polyref/recording.py` holds the on-disk format.
@@ -53,9 +52,10 @@ The proving command (what CI should run) is `scripts/check.sh`.
 ## Running on the robot
 
 The recorder runs on `bb8`, inside the reference container, next to the
-Polymetis server. See [`M2B_REFERENCE_RUNBOOK.md`](M2B_REFERENCE_RUNBOOK.md)
-for the exact docker commands, the preflight, and the large-step / large-smooth
-session order and repeatability runs.
+Polymetis server. See
+[`archive/m2b/REFERENCE_RUNBOOK.md`](archive/m2b/REFERENCE_RUNBOOK.md) for the
+archived large-step / large-smooth procedure. M2 is closed; new captures should
+start from a fresh design.
 
 Inside the container, after activating the conda environment:
 
