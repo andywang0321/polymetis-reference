@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
-from .stats import Comparison, compare
+from .criteria import DEFAULT_CRITERIA, evaluate, load_criteria
+from .stats import CompareOptions, Comparison, compare
 
-__all__ = ["Comparison", "compare"]
+__all__ = ["DEFAULT_CRITERIA", "CompareOptions", "Comparison", "compare", "evaluate", "load_criteria"]

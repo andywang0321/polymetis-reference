@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any, List
+from typing import Any, Dict, List
 
 from ..recording import Recording
 from .stats import Comparison
@@ -18,17 +18,53 @@ def _header(comparison: Comparison) -> List[str]:
         "",
         f"- reference: `{ref.get('source_path', 'unknown')}` (mode={ref.get('mode')}, {comparison.n_ticks} ticks)",
         f"- replacement: `{new.get('source_path', 'unknown')}` (mode={new.get('mode')})",
-        f"- window: first {comparison.horizon} ticks",
+        f"- window: first {comparison.horizon} ticks (torque/law)",
+        f"- skip: first {comparison.skip} ticks dropped from divergence, target, steady timing, and verdict",
         "",
     ]
 
 
+def _display(value: Any) -> str:
+    return f"{value:.6g}" if isinstance(value, float) else str(value)
+
+
+def _verdict_lines(comparison: Comparison) -> List[str]:
+    verdict = comparison.verdict
+    checks = verdict["checks"]
+    failed = [name for name, check in checks.items() if not check["ok"]]
+    headline = "PASS" if verdict["pass"] else f"FAIL ({len(failed)} of {len(checks)} checks failed)"
+    lines = ["## Verdict", "", f"**{headline}**", "", "| check | value | threshold | status |", "|---|---|---|---|"]
+    for name, check in checks.items():
+        status = "PASS" if check["ok"] else "FAIL"
+        lines.append(f"| {name} | {_display(check['value'])} | {_display(check['threshold'])} | {status} |")
+    return lines + [""]
+
+
+def _metric(values: Dict[str, Any], key: str) -> str:
+    value = values.get(key)
+    return "n/a" if value is None else f"{value:.4f}"
+
+
 def _timing_lines(comparison: Comparison) -> List[str]:
-    lines = ["## 1. Loop timing", "", "| metric | reference | replacement |", "|---|---|---|"]
+    timing = comparison.timing
+    lines = ["## 1. Loop timing", "", "**Raw (all ticks)**", ""]
+    lines += ["| metric | reference | replacement |", "|---|---|---|"]
     for key in ("rate_hz", "dt_median_ms", "dt_p95_ms", "dt_max_ms", "dt_jitter_ms"):
-        ref = comparison.timing["reference"].get(key)
-        new = comparison.timing["replacement"].get(key)
-        lines.append(f"| {key} | {ref:.4f} | {new:.4f} |")
+        ref = _metric(timing["reference"], key)
+        new = _metric(timing["replacement"], key)
+        lines.append(f"| {key} | {ref} | {new} |")
+    steady = timing.get("steady", {})
+    lines += [
+        "",
+        f"**Steady (ticks >= {comparison.skip})**",
+        "",
+        "| metric | reference | replacement |",
+        "|---|---|---|",
+    ]
+    for key in ("n_ticks", "rate_hz", "dt_median_ms", "dt_p95_ms", "dt_max_ms", "dt_jitter_ms"):
+        ref = _metric(steady.get("reference", {}), key)
+        new = _metric(steady.get("replacement", {}), key)
+        lines.append(f"| {key} | {ref} | {new} |")
     return lines + [""]
 
 
@@ -103,6 +139,7 @@ def write_markdown(path: Path, comparison: Comparison) -> None:
     lines: List[str] = []
     for section in (
         _header,
+        _verdict_lines,
         _timing_lines,
         _target_lines,
         _divergence_lines,

@@ -175,16 +175,18 @@ def validate(recording: Recording, metadata: Optional[Dict[str, Any]] = None) ->
 # ---------------------------------------------------------------------------
 
 
-def timing_stats(recording: Recording) -> Dict[str, float]:
-    """Loop timing statistics from the monotonic clock."""
-    n = len(recording)
+def timing_stats(recording: Recording, skip: int = 0) -> Dict[str, float]:
+    """Loop timing statistics from tick ``skip`` on (the default is all ticks)."""
+    start = min(max(skip, 0), len(recording))
+    ticks = recording.t_loop_ns[start:]
+    n = int(ticks.shape[0])
     if n < 2:
         return {"n_ticks": float(n)}
-    dt = np.diff(recording.t_loop_ns).astype(np.float64) / 1e9
+    dt = np.diff(ticks).astype(np.float64) / 1e9
     median_dt = float(np.median(dt))
     return {
         "n_ticks": float(n),
-        "duration_s": float((recording.t_loop_ns[-1] - recording.t_loop_ns[0]) / 1e9),
+        "duration_s": float((ticks[-1] - ticks[0]) / 1e9),
         "rate_hz": 1.0 / median_dt if median_dt > 0 else 0.0,
         "dt_median_ms": median_dt * 1e3,
         "dt_p95_ms": float(np.percentile(dt, 95) * 1e3),
