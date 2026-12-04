@@ -54,8 +54,10 @@ Wait for `serving on ws://... at 15 Hz`. Leave it running.
 ## 4. Replay and compare, in this order
 
 Run from the validation repo (the directory with the reference recordings).
-Each replay starts with `reset()`. The driver prompts for confirmation unless
-`--yes` is passed; keep the e-stop in hand.
+Each replay starts with `reset()`, then prepositions to the reference
+recording's start pose (a few small moves, tolerance 0.005 rad) so both runs
+begin from the same state; `--no-align` skips that for debugging. The driver
+prompts for confirmation unless `--yes` is passed; keep the e-stop in hand.
 
 **Hold (zero motion, safest).**
 
@@ -117,6 +119,7 @@ needs recalibrating.
 | compare: `verdict.pass` false with small `max_abs_q` | criteria tuned too tightly | send the report; tune criteria only after reviewing all three streams |
 | replay length mismatch | station aborted early | check `aborted`/`abort_reason` in the replay `.json` |
 | arm does not move on step | reset/reflex before the session | re-run the M1 `hardware_check.py`, then retry |
+| driver aborts with `align` in the reason | the arm cannot reach the reference start pose within 60 ticks | check the station reset/reflex, then retry; `--align-tolerance 0.01` if the pose is just outside tolerance |
 
 Only one client and one FCI owner at a time. Never run Polymetis alongside
 `artoo`.
