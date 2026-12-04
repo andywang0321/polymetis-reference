@@ -54,6 +54,17 @@ class TestRecordingIO(unittest.TestCase):
         self.assertAlmostEqual(stats["rate_hz"], 15.0, places=2)
         self.assertEqual(stats["n_ticks"], 11)
 
+    def test_timing_stats_skips_the_startup_transient(self) -> None:
+        recording = make_recording(11)
+        periods_ns = np.concatenate(([3_000_000, 63_000_000], np.full(8, 66_666_667)))
+        recording.t_loop_ns = np.concatenate(([0], np.cumsum(periods_ns)))
+        raw = timing_stats(recording)
+        steady = timing_stats(recording, skip=2)
+        self.assertEqual(steady["n_ticks"], 9.0)
+        self.assertAlmostEqual(steady["rate_hz"], 15.0, places=2)
+        self.assertLess(steady["dt_jitter_ms"], raw["dt_jitter_ms"])
+        self.assertAlmostEqual(steady["dt_max_ms"], 66.666667, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+import dataclasses
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
 from ..recording import Recording, timing_stats
+from .criteria import evaluate
+
+
+@dataclass(frozen=True)
+class CompareOptions:
+    """Everything a comparison needs beyond the two recordings."""
+
+    horizon: int = 100
+    skip: int = 0
+    criteria: Optional[Dict[str, Any]] = None
+    law_checks: Optional[Dict[str, Any]] = None
+    ref_meta: Dict[str, Any] = field(default_factory=dict)
+    new_meta: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -16,6 +30,7 @@ class Comparison:
 
     n_ticks: int
     horizon: int
+    skip: int
     timing: Dict[str, Any]
     target: Dict[str, Any]
     divergence: Dict[str, Any]
@@ -23,6 +38,7 @@ class Comparison:
     law: Optional[Dict[str, Any]]
     ref_meta: Dict[str, Any]
     new_meta: Dict[str, Any]
+    verdict: Dict[str, Any]
 
 
 def _per_joint_rms(diff: np.ndarray) -> List[float]:
@@ -33,13 +49,13 @@ def _rms(diff: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(diff))))
 
 
-def _first_exceed(series: np.ndarray, threshold: float) -> Optional[int]:
+def _first_exceed(series: np.ndarray, threshold: float, start: int = 0) -> Optional[int]:
     index = np.nonzero(series > threshold)[0]
-    return int(index[0]) if index.size else None
+    return int(index[0]) + start if index.size else None
 
 
-def target_section(ref: Recording, new: Recording, n: int) -> Dict[str, Any]:
-    diff = np.abs(ref.q_d[:n] - new.q_d[:n])
+def target_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
+    diff = np.abs(ref.q_d[start:n] - new.q_d[start:n])
     return {
         "max_abs_rad": float(np.max(diff)),
         "median_abs_rad": float(np.median(diff)),
@@ -47,8 +63,8 @@ def target_section(ref: Recording, new: Recording, n: int) -> Dict[str, Any]:
     }
 
 
-def divergence_section(ref: Recording, new: Recording, n: int) -> Dict[str, Any]:
-    diff = np.abs(ref.q[:n] - new.q[:n])
+def divergence_section(ref: Recording, new: Recording, n: int, start: int = 0) -> Dict[str, Any]:
+    diff = np.abs(ref.q[start:n] - new.q[start:n])
     worst = np.max(diff, axis=1)
     return {
         "overall_rms_rad": round(_rms(diff), 6),
@@ -56,9 +72,9 @@ def divergence_section(ref: Recording, new: Recording, n: int) -> Dict[str, Any]
         "per_joint_rms_rad": _per_joint_rms(diff),
         "worst_joint": int(np.argmax(np.max(diff, axis=0))) + 1,
         "first_exceed_rad": {
-            str(threshold): _first_exceed(worst, threshold) for threshold in (0.005, 0.01, 0.02, 0.05, 0.1)
+            str(threshold): _first_exceed(worst, threshold, start) for threshold in (0.005, 0.01, 0.02, 0.05, 0.1)
         },
-        "checkpoints_rad": {str(t): round(float(worst[min(t, n - 1)]), 6) for t in (10, 25, 50, 100)},
+        "checkpoints_rad": {str(t): round(float(worst[min(t, len(worst) - 1)]), 6) for t in (10, 25, 50, 100)},
     }
 
 
@@ -87,25 +103,28 @@ def torque_section(ref: Recording, new: Recording, n: int) -> Optional[Dict[str,
     }
 
 
-def compare(
-    ref: Recording,
-    new: Recording,
-    horizon: int,
-    law_checks: Optional[Dict[str, Any]] = None,
-    metas: Optional[Tuple[Dict[str, Any], Dict[str, Any]]] = None,
-) -> Comparison:
+def _start_tick(skip: int, n_ticks: int) -> int:
+    return min(max(skip, 0), max(n_ticks - 1, 0))
+
+
+def compare(ref: Recording, new: Recording, options: Optional[CompareOptions] = None) -> Comparison:
     """Build every section for a report; pure, no I/O."""
+    opts = options if options is not None else CompareOptions()
     n = min(len(ref), len(new))
-    window = min(n, max(1, horizon))
-    ref_meta, new_meta = metas or ({}, {})
-    return Comparison(
+    start = _start_tick(opts.skip, n)  # the first tick the verdict is allowed to see
+    window = min(n, max(1, opts.horizon))
+    steady = {"reference": timing_stats(ref, start), "replacement": timing_stats(new, start)}
+    comparison = Comparison(
         n_ticks=n,
         horizon=window,
-        timing={"reference": timing_stats(ref), "replacement": timing_stats(new)},
-        target=target_section(ref, new, n),
-        divergence=divergence_section(ref, new, n),
+        skip=start,
+        timing={"reference": timing_stats(ref), "replacement": timing_stats(new), "steady": steady},
+        target=target_section(ref, new, n, start),
+        divergence=divergence_section(ref, new, n, start),
         torque=torque_section(ref, new, window),
-        law=law_checks,
-        ref_meta=ref_meta,
-        new_meta=new_meta,
+        law=opts.law_checks,
+        ref_meta=opts.ref_meta,
+        new_meta=opts.new_meta,
+        verdict={},
     )
+    return dataclasses.replace(comparison, verdict=evaluate(comparison, opts.criteria))

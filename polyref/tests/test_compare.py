@@ -1,14 +1,21 @@
-"""Comparison statistics tests."""
+"""Comparison statistics and CLI report tests."""
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
 from polyref import droid
-from polyref.compare.stats import compare, divergence_section, target_section, torque_section
-from polyref.recording import Recording
+from polyref.compare import CompareOptions, compare
+from polyref.compare.cli import main
+from polyref.compare.stats import divergence_section, target_section, torque_section
+from polyref.recording import Recording, save
 
 
 def make_recording(n_ticks: int = 20, with_torque: bool = True) -> Recording:
@@ -24,6 +31,14 @@ def make_recording(n_ticks: int = 20, with_torque: bool = True) -> Recording:
         v_action=np.zeros((n_ticks, 7)),
         tau_computed=np.zeros((n_ticks, 7)) if with_torque else None,
     )
+
+
+def make_transient_recording(n_ticks: int = 4) -> Recording:
+    """A recording whose first two intervals are the 3 ms + 63 ms startup transient."""
+    recording = make_recording(n_ticks)
+    periods_ns = np.concatenate(([3_000_000, 63_000_000], np.full(max(n_ticks - 2, 0), 66_666_667)))
+    recording.t_loop_ns = np.concatenate(([0], np.cumsum(periods_ns)))[:n_ticks]
+    return recording
 
 
 class TestSections(unittest.TestCase):
@@ -45,10 +60,142 @@ class TestSections(unittest.TestCase):
         self.assertIsNone(torque_section(make_recording(with_torque=False), make_recording(), 20))
 
     def test_compare_has_all_sections(self) -> None:
-        comparison = compare(make_recording(), make_recording(), horizon=10)
+        comparison = compare(make_recording(), make_recording(), CompareOptions(horizon=10))
         self.assertEqual(comparison.horizon, 10)
         self.assertEqual(comparison.timing["reference"]["n_ticks"], 20.0)
         assert comparison.torque is not None
+
+
+class TestSkip(unittest.TestCase):
+    def test_skip_excludes_ticks_from_divergence_and_target(self) -> None:
+        reference, replacement = make_recording(), make_recording()
+        replacement.q = replacement.q.copy()
+        replacement.q[0] += 0.5
+        raw = compare(reference, replacement)
+        self.assertGreater(raw.divergence["max_rad"], 0.4)
+        skipped = compare(reference, replacement, CompareOptions(skip=1))
+        self.assertEqual(skipped.skip, 1)
+        self.assertAlmostEqual(skipped.divergence["max_rad"], 0.0)
+        self.assertAlmostEqual(skipped.target["max_abs_rad"], 0.0)
+
+    def test_first_exceed_tick_is_absolute(self) -> None:
+        reference, replacement = make_recording(), make_recording()
+        replacement.q = replacement.q.copy()
+        replacement.q[5] += 0.1
+        divergence = divergence_section(reference, replacement, 20, start=2)
+        self.assertEqual(divergence["first_exceed_rad"]["0.05"], 5)
+        self.assertEqual(divergence_section(reference, replacement, 20)["first_exceed_rad"]["0.05"], 5)
+
+    def test_verdict_rate_uses_steady_timing(self) -> None:
+        reference, replacement = make_transient_recording(4), make_transient_recording(4)
+        raw = compare(reference, replacement)
+        self.assertFalse(raw.verdict["checks"]["rate_tolerance_hz"]["ok"])
+        steady = compare(reference, replacement, CompareOptions(skip=2))
+        self.assertEqual(steady.timing["steady"]["reference"]["n_ticks"], 2.0)
+        self.assertAlmostEqual(steady.timing["steady"]["reference"]["rate_hz"], 15.0, places=2)
+        self.assertTrue(steady.verdict["pass"])
+
+    def test_skip_is_clamped_to_last_tick(self) -> None:
+        comparison = compare(make_recording(5), make_recording(5), CompareOptions(skip=99))
+        self.assertEqual(comparison.skip, 4)
+
+
+def _save_pair(directory: Path, ref_meta=None, new_meta=None) -> tuple:
+    reference, replacement = make_recording(), make_recording()
+    reference_meta = {"mode": "reference", **(ref_meta or {})}
+    replacement_meta = {"mode": "replay-neodroid", **(new_meta or {})}
+    reference_path = save(directory / "ref", reference, reference_meta)
+    replacement_path = save(directory / "neo", replacement, replacement_meta)
+    return reference_path, replacement_path
+
+
+def _run_cli(argv: list) -> tuple:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = main(argv)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+class TestCliReports(unittest.TestCase):
+    def test_report_contains_verdict_in_json_and_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            reference_path, replacement_path = _save_pair(directory)
+            out = directory / "ab"
+            code, _, _ = _run_cli(
+                [
+                    "--ref",
+                    str(reference_path),
+                    "--new",
+                    str(replacement_path),
+                    "--out",
+                    str(out),
+                    "--skip",
+                    "2",
+                ]
+            )
+            self.assertEqual(code, 0)
+            report = json.loads(out.with_suffix(".json").read_text())
+            self.assertTrue(report["verdict"]["pass"])
+            self.assertEqual(set(report["verdict"]["checks"]), set(report["verdict"]["thresholds"]))
+            markdown = out.with_suffix(".md").read_text()
+            self.assertIn("## Verdict", markdown)
+            self.assertIn("**PASS**", markdown)
+            self.assertIn("| check | value | threshold | status |", markdown)
+            self.assertIn("**Steady (ticks >= 2)**", markdown)
+
+    def test_aborted_replay_fails_the_verdict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            paths = _save_pair(directory, new_meta={"aborted": True, "abort_reason": "tick mismatch"})
+            out = directory / "ab"
+            code, _, _ = _run_cli(["--ref", str(paths[0]), "--new", str(paths[1]), "--out", str(out)])
+            self.assertEqual(code, 0)
+            report = json.loads(out.with_suffix(".json").read_text())
+            self.assertFalse(report["verdict"]["pass"])
+            self.assertFalse(report["verdict"]["checks"]["require_no_abort"]["ok"])
+            self.assertIn("**FAIL (1 of 6 checks failed)**", out.with_suffix(".md").read_text())
+
+    def test_late_actions_fail_the_verdict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = _save_pair(Path(tmp), new_meta={"late_actions": 2})
+            code, _, _ = _run_cli(["--ref", str(paths[0]), "--new", str(paths[1]), "--out", str(Path(tmp) / "ab")])
+            self.assertEqual(code, 0)
+            report = json.loads((Path(tmp) / "ab.json").read_text())
+            self.assertFalse(report["verdict"]["checks"]["max_late_actions"]["ok"])
+
+    def test_bad_criteria_exits_nonzero_and_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            paths = _save_pair(directory)
+            bad = directory / "bad.json"
+            bad.write_text('{"max_abs_q": 1}')
+            out = directory / "ab"
+            code, _, stderr = _run_cli(
+                ["--ref", str(paths[0]), "--new", str(paths[1]), "--out", str(out), "--criteria", str(bad)]
+            )
+            self.assertNotEqual(code, 0)
+            self.assertIn("unknown criteria key", stderr)
+            self.assertFalse(out.with_suffix(".json").exists())
+            self.assertFalse(out.with_suffix(".md").exists())
+
+    def test_bad_skip_exits_nonzero_and_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            paths = _save_pair(directory)
+            out = directory / "ab"
+            for skip in ("-1", "20"):
+                code, _, stderr = _run_cli(
+                    ["--ref", str(paths[0]), "--new", str(paths[1]), "--out", str(out), "--skip", skip]
+                )
+                self.assertNotEqual(code, 0)
+                self.assertIn("error:", stderr)
+                self.assertFalse(out.with_suffix(".json").exists())
+
+    def test_non_integer_skip_is_an_argparse_error(self) -> None:
+        with self.assertRaises(SystemExit) as context:
+            main(["--ref", "ref.npz", "--new", "neo.npz", "--skip", "nope"])
+        self.assertEqual(context.exception.code, 2)
 
 
 if __name__ == "__main__":
