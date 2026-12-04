@@ -1,7 +1,8 @@
-"""Tests for the neodroid replay recorder (``polyref.neo_record``).
+"""Tests for the neodroid replay driver and the shared replay fakes.
 
-Everything here runs against a synthetic reference recording, a scripted fake
-client and an injected clock: no threepio, no station, no real time.
+Everything runs against a synthetic reference recording, a fake client and an
+injected clock: no threepio, no station, no real time.  The replay-core tests
+live in ``test_neo_replay.py`` and import the fakes defined here.
 """
 
 from __future__ import annotations
@@ -10,26 +11,33 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
+from unittest import mock
 
 import numpy as np
 
 from polyref import droid, neo_record, recording
 
 N_TICKS = 4
+START_POSE = droid.RESET_JOINTS + np.array([0.03, -0.03, 0.0, 0.0, 0.0, 0.0, 0.0])
 REFERENCE_META = {"mode": "hold", "created_at": "2026-12-03T00:00:00+00:00", "notes": "synthetic"}
 
 
 def make_reference(n_ticks: int = N_TICKS) -> recording.Recording:
-    """A synthetic reference: known velocities, phase ``hold``, a nan gripper tick."""
+    """A synthetic reference: known velocities, phase ``hold``, a nan gripper tick.
+
+    Tick 0 carries a velocity too: M2.1 replays action 0, it is not skipped.
+    """
     tick = np.arange(n_ticks, dtype=np.int64)
     velocity = np.zeros((n_ticks, 7))
     velocity[:, 0] = 0.1 * (tick + 1)
-    velocity[0, 1] = 0.9  # never replayed: tick 0 is the reset target
+    velocity[0, 1] = 0.9
     q = np.tile(droid.RESET_JOINTS, (n_ticks, 1))
     gripper = np.full(n_ticks, np.nan)
     if n_ticks > 1:
@@ -50,10 +58,6 @@ def save_reference(directory: Path, reference: recording.Recording) -> Path:
     return recording.save(directory / "reference", reference, dict(REFERENCE_META))
 
 
-def seed_meta(reference_meta: Dict[str, Any]) -> Dict[str, Any]:
-    return neo_record._metadata_seed(neo_record.ReplayConfig("reference.npz", "neo"), reference_meta)
-
-
 class StepClock:
     """Deterministic clock: every call advances by a fixed step."""
 
@@ -68,42 +72,97 @@ class StepClock:
 def observation(tick: int, q: np.ndarray) -> Dict[str, Any]:
     return {
         "observation/joint_position": np.asarray(q, dtype=np.float32),
-        "observation/joint_velocity": np.full(7, 0.01 * tick, dtype=np.float32),
+        "observation/joint_velocity": np.full(7, 0.001 * tick, dtype=np.float32),
         "neodroid/tick": tick,
         "neodroid/t_capture_ns": 5_000 + tick,
     }
 
 
 class FakeClient:
-    """A scripted neodroid client: ``reset`` plus one ``step`` per call."""
+    """A fake station: scripted ``positions[i]`` per call, or the real DROID law.
 
-    def __init__(self, q: np.ndarray, warnings: Optional[Sequence[Sequence[str]]] = None) -> None:
-        self.q = np.asarray(q, dtype=np.float64)
+    ``calls`` records each exchange: ``None`` for ``reset()``, the 8-wide
+    action for a ``step()``.  ``tick_shift`` shifts the reported station tick
+    for a chosen call index (to script a mismatch); ``fail_call`` raises there.
+    """
+
+    def __init__(
+        self,
+        positions: Sequence[np.ndarray] = (),
+        q0: Optional[np.ndarray] = None,
+        law: bool = False,
+        warnings: Optional[Sequence[Sequence[str]]] = None,
+        fail_call: Optional[int] = None,
+        tick_offset: int = 0,
+        tick_shift: Optional[Dict[int, int]] = None,
+    ) -> None:
+        self.positions = [np.asarray(position, dtype=np.float64) for position in positions]
+        self.q = np.asarray(droid.RESET_JOINTS if q0 is None else q0, dtype=np.float64)
+        self.law = law
         self.calls: List[Optional[List[float]]] = []
         self.scripted_warnings = [list(codes) for codes in (warnings or [])]
+        self.fail_call = fail_call
+        self.tick_offset = tick_offset
+        self.tick_shift = dict(tick_shift or {})
         self._warnings: List[str] = []
-        self.fail_tick: Optional[int] = None
-        self.tick_offset = 0
+
+    def __enter__(self) -> FakeClient:
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        return None
 
     @property
     def last_warnings(self) -> List[str]:
         warnings, self._warnings = self._warnings, []
         return warnings
 
+    @property
+    def actions(self) -> List[List[float]]:
+        return [call for call in self.calls if call is not None]
+
     def reset(self) -> Dict[str, Any]:
         self.calls.append(None)
-        return self._next(0)
+        return self._next()
 
     def step(self, action: Any) -> Dict[str, Any]:
         self.calls.append([float(value) for value in action])
-        return self._next(len(self.calls) - 1)
+        if self.law:
+            self.q = self.q + droid.ACTION_SCALE * droid.normalize_velocity(np.asarray(action[:7]))
+        return self._next()
 
-    def _next(self, tick: int) -> Dict[str, Any]:
-        if self.fail_tick == tick:
-            raise RuntimeError(f"station lost at tick {tick}")
-        if tick < len(self.scripted_warnings):
-            self._warnings.extend(self.scripted_warnings[tick])
-        return observation(tick + self.tick_offset, self.q[tick])
+    def _next(self) -> Dict[str, Any]:
+        index = len(self.calls) - 1
+        if self.fail_call == index:
+            raise RuntimeError(f"station lost at call {index}")
+        if index < len(self.scripted_warnings):
+            self._warnings.extend(self.scripted_warnings[index])
+        tick = index + self.tick_offset + self.tick_shift.get(index, 0)
+        return observation(tick, self.q if self.law else self.positions[index])
+
+
+class _Robot:
+    """The fake ``threepio.Robot``: hands the scripted client to ``main``."""
+
+    client: Optional[FakeClient] = None
+
+    def __init__(self, host: str, port: int, rate: float = 0.0, timeout: float = 0.0) -> None:
+        self.args = (host, port, rate, timeout)
+
+    def __enter__(self) -> FakeClient:
+        client = type(self).client
+        assert client is not None
+        return client
+
+    def __exit__(self, *exc_info: Any) -> None:
+        return None
+
+
+def install_threepio(client: FakeClient) -> Any:
+    """Patch a fake ``threepio`` module in for one CLI run."""
+    module = types.ModuleType("threepio")
+    vars(module)["Robot"] = type("Robot", (_Robot,), {"client": client})
+    return mock.patch.dict(sys.modules, {"threepio": module})
 
 
 class NeoRecordTestCase(unittest.TestCase):
@@ -121,8 +180,15 @@ class NeoRecordTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def replay(self, client: FakeClient) -> neo_record.ReplayResult:
-        return neo_record.replay(self.loaded_reference, seed_meta(self.reference_meta), client, StepClock())
+    def config(self, **overrides: Any) -> neo_record.ReplayConfig:
+        values: Dict[str, Any] = {"reference_path": "reference.npz", "out": "neo", "clock": StepClock()}
+        values.update(overrides)
+        return neo_record.ReplayConfig(**values)
+
+    def replay(self, client: FakeClient, **overrides: Any) -> neo_record.ReplayResult:
+        config = self.config(**overrides)
+        meta = neo_record._metadata_seed(config, self.reference_meta)
+        return neo_record.replay(self.loaded_reference, meta, client, config)
 
 
 class TestLoadReference(NeoRecordTestCase):
@@ -140,133 +206,25 @@ class TestLoadReference(NeoRecordTestCase):
         self.assertIsInstance(neo_record.load_reference(self.tmp / "absent.npz"), neo_record.ReferenceFault)
 
 
-class TestReplayCompleted(NeoRecordTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.q = np.tile(droid.RESET_JOINTS, (N_TICKS, 1)) + 0.01 * np.arange(N_TICKS)[:, None]
-        self.client = FakeClient(self.q)
-        self.result = self.replay(self.client)
-        self.rec = self.result.recording
-
-    def test_outcome_is_complete(self) -> None:
-        self.assertEqual(self.result.completed, N_TICKS)
-        self.assertEqual(self.result.planned, N_TICKS)
-        self.assertIsNone(self.result.abort_reason)
-        self.assertFalse(self.result.metadata["aborted"])
-        self.assertEqual(self.result.metadata["n_ticks_completed"], N_TICKS)
-        self.assertEqual(self.result.metadata["late_actions"], 0)
-
-    def test_tick_zero_alignment(self) -> None:
-        self.assertIsNone(self.client.calls[0])
-        np.testing.assert_array_equal(self.rec.tick, np.arange(N_TICKS))
-        np.testing.assert_allclose(self.rec.v_action[0], np.zeros(7))
-        np.testing.assert_array_equal(self.rec.phase, np.array(["hold"] * N_TICKS))
-        np.testing.assert_allclose(self.rec.q[0], self.q[0])
-        np.testing.assert_allclose(self.rec.q_d[0], self.q[0])
-
-    def test_actions_use_reference_velocities_and_gripper(self) -> None:
-        actions = {tick: call for tick, call in enumerate(self.client.calls) if call is not None}
-        for tick in range(1, N_TICKS):
-            np.testing.assert_allclose(actions[tick][:7], self.reference.v_action[tick])
-        self.assertEqual(actions[1][7], 0.5)
-        for tick in (2, 3):
-            self.assertEqual(actions[tick][7], 0.0)  # nan freed by the reference
-
-    def test_target_derivation(self) -> None:
-        for tick in range(1, N_TICKS):
-            expected = self.q[tick - 1] + droid.ACTION_SCALE * droid.normalize_velocity(self.reference.v_action[tick])
-            np.testing.assert_allclose(self.rec.q_d[tick], expected)
-
-    def test_columns_and_omitted_torques(self) -> None:
-        np.testing.assert_allclose(self.rec.q, self.q)
-        assert self.rec.t_send_start_ns is not None
-        np.testing.assert_allclose(self.rec.t_loop_ns, self.rec.t_send_start_ns)
-        self.assertTrue(bool(np.all(np.diff(self.rec.t_send_end_ns) > 0)))
-        self.assertTrue(bool(np.all(self.rec.command_ok)))
-        np.testing.assert_array_equal(self.rec.error_code, np.zeros(N_TICKS, dtype=np.int32))
-        self.assertIsNone(self.rec.tau_computed)
-        self.assertIsNone(self.rec.latency_ms)
-        self.assertIsNone(self.rec.tau_measured)
-
-    def test_metadata_and_schema_round_trip(self) -> None:
-        out = self.tmp / "neo"
-        npz = recording.save(out, self.rec, self.result.metadata)
-        loaded, meta = recording.load(npz)
-        self.assertEqual(meta["schema_version"], 1)
-        self.assertEqual(meta["n_ticks"], N_TICKS)
-        self.assertEqual(meta["mode"], "replay-neodroid")
-        self.assertEqual(meta["station"], {"host": "127.0.0.1", "port": 9090})
-        self.assertEqual(meta["rate_hz"], droid.CONTROL_HZ)
-        self.assertEqual(meta["n_ticks_planned"], N_TICKS)
-        self.assertFalse(meta["aborted"])
-        self.assertIsNone(meta["abort_reason"])
-        self.assertEqual(meta["reference"]["mode"], "hold")
-        self.assertEqual(meta["reference"]["sha256"], self.reference_meta["sha256"])
-        self.assertEqual(set(meta["environment"]), {"python", "numpy", "platform"})
-        self.assertIsInstance(meta["created_at"], str)
-        np.testing.assert_allclose(loaded.q_d, self.rec.q_d)
-
-
-class TestReplayAborts(NeoRecordTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.q = np.tile(droid.RESET_JOINTS, (N_TICKS, 1))
-
-    def test_client_exception_saves_partial_recording(self) -> None:
-        client = FakeClient(self.q)
-        client.fail_tick = 1
-        result = self.replay(client)
-        self.assertEqual(result.completed, 1)
-        self.assertIn("client failed", result.abort_reason or "")
-        self.assertIn("RuntimeError", result.abort_reason or "")
-        self.assertTrue(result.metadata["aborted"])
-        self.assertEqual(result.metadata["n_ticks_planned"], N_TICKS)
-        out = recording.save(self.tmp / "partial", result.recording, result.metadata)
-        loaded, meta = recording.load(out)
-        self.assertEqual(len(loaded), 1)
-        self.assertTrue(meta["aborted"])
-        self.assertIn("client failed", meta["abort_reason"])
-
-    def test_tick_mismatch_aborts(self) -> None:
-        client = FakeClient(self.q)
-        client.tick_offset = 1
-        result = self.replay(client)
-        self.assertEqual(result.completed, 0)
-        self.assertIn("tick mismatch", result.abort_reason or "")
-        self.assertEqual(len(result.recording), 0)
-        self.assertEqual(result.recording.q.shape, (0, 7))
-        self.assertEqual(result.metadata["abort_reason"], result.abort_reason)
-
-    def test_non_finite_observation_aborts(self) -> None:
-        q = self.q.copy()
-        q[0, 2] = np.nan
-        result = self.replay(FakeClient(q))
-        self.assertEqual(result.completed, 0)
-        self.assertIn("non-finite", result.abort_reason or "")
-        self.assertTrue(result.metadata["aborted"])
-
-    def test_late_actions_are_counted_not_fatal(self) -> None:
-        client = FakeClient(self.q, warnings=[[], ["late_action", "late_action"], [], []])
-        result = self.replay(client)
-        self.assertEqual(result.completed, N_TICKS)
-        self.assertIsNone(result.abort_reason)
-        self.assertEqual(result.metadata["late_actions"], 1)
-        self.assertFalse(result.metadata["aborted"])
-
-    def test_other_station_warning_aborts(self) -> None:
-        client = FakeClient(self.q, warnings=[[], [], ["reflex"], []])
-        result = self.replay(client)
-        self.assertEqual(result.completed, 3)
-        self.assertIn("reflex", result.abort_reason or "")
-        self.assertTrue(result.metadata["aborted"])
-
-
 class TestConfigAndCli(unittest.TestCase):
     def test_config_defaults(self) -> None:
         config = neo_record.ReplayConfig("ref.npz", "out")
         self.assertEqual((config.host, config.port), ("127.0.0.1", 9090))
         self.assertEqual(config.rate_hz, droid.CONTROL_HZ)
         self.assertEqual((config.timeout_s, config.notes), (30.0, ""))
+        self.assertEqual((config.align, config.align_tolerance_rad, config.max_align_ticks), (True, 0.005, 60))
+        self.assertIsInstance(config.clock(), int)
+
+    def test_parser_maps_flags_to_config(self) -> None:
+        parser = neo_record.build_parser()
+        defaults = neo_record._config_from_args(parser.parse_args(["--ref", "r.npz", "--out", "o"]))
+        self.assertEqual((defaults.align, defaults.align_tolerance_rad, defaults.max_align_ticks), (True, 0.005, 60))
+        custom = neo_record._config_from_args(
+            parser.parse_args(
+                ["--ref", "r.npz", "--out", "o", "--no-align", "--align-tolerance", "0.01", "--max-align-ticks", "7"]
+            )
+        )
+        self.assertEqual((custom.align, custom.align_tolerance_rad, custom.max_align_ticks), (False, 0.01, 7))
 
     def test_no_threepio_import_at_module_import(self) -> None:
         self.assertNotIn("threepio", sys.modules)
@@ -283,6 +241,12 @@ class TestConfigAndCli(unittest.TestCase):
             neo_record.main(["--out", "out"])
         self.assertEqual(raised.exception.code, 2)
 
+    def test_bad_align_options_exit_two(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            code = neo_record.main(["--ref", "r.npz", "--out", "o", "--align-tolerance", "0"])
+        self.assertEqual(code, 2)
+        self.assertIn("--align-tolerance", stderr.getvalue())
+
     @unittest.skipIf(importlib.util.find_spec("threepio") is not None, "threepio is installed")
     def test_missing_threepio_returns_two(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -294,6 +258,31 @@ class TestConfigAndCli(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("threepio", stderr.getvalue())
 
+    def test_cli_aligns_then_replays(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            save_reference(Path(tmp), make_reference())
+            client = FakeClient(law=True, q0=START_POSE)
+            out = Path(tmp) / "neo"
+            with install_threepio(client), contextlib.redirect_stdout(io.StringIO()):
+                code = neo_record.main(["--ref", str(Path(tmp) / "reference.npz"), "--out", str(out), "--yes"])
+            self.assertEqual(code, 0)
+            loaded, meta = recording.load(out)
+        self.assertEqual(len(loaded), N_TICKS)
+        self.assertEqual(meta["align"]["ticks_used"], 1)
+        self.assertFalse(meta["aborted"])
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_cli_align_failure_exits_four(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            save_reference(Path(tmp), make_reference())
+            client = FakeClient(positions=[START_POSE] * 10)
+            out = Path(tmp) / "neo"
+            with install_threepio(client), contextlib.redirect_stdout(io.StringIO()):
+                code = neo_record.main(
+                    ["--ref", str(Path(tmp) / "reference.npz"), "--out", str(out), "--yes", "--max-align-ticks", "3"]
+                )
+            self.assertEqual(code, 4)
+            meta = json.loads((Path(tmp) / "neo.json").read_text())
+        self.assertTrue(meta["aborted"])
+        self.assertIn("align failed", meta["abort_reason"])
+        self.assertEqual(meta["n_ticks"], 0)
+        self.assertEqual(meta["align"]["ticks_used"], 3)
