@@ -79,17 +79,27 @@ def _target_lines(comparison: Comparison) -> List[str]:
     ]
 
 
-def _divergence_lines(comparison: Comparison) -> List[str]:
-    divergence = comparison.divergence
-    lines = [
-        "## 3. Trajectory divergence",
-        "",
+def _divergence_summary(divergence: Dict[str, Any]) -> List[str]:
+    return [
         f"- overall RMS: **{divergence['overall_rms_rad']:.4f} rad**; "
         f"max {divergence['max_rad']:.4f} rad; worst joint {divergence['worst_joint']}",
         f"- per-joint RMS: {divergence['per_joint_rms_rad']}",
     ]
+
+
+def _divergence_lines(comparison: Comparison) -> List[str]:
+    divergence = comparison.divergence
+    lines = ["## 3. Trajectory divergence", ""] + _divergence_summary(divergence)
     for threshold, tick in divergence["first_exceed_rad"].items():
         lines.append(f"- first tick with max diff > {threshold} rad: {tick}")
+    return lines + [""]
+
+
+def _relative_lines(comparison: Comparison) -> List[str]:
+    relative = comparison.relative
+    checkpoints = ", ".join(f"{tick}: {value:.4f}" for tick, value in relative["checkpoints_rad"].items())
+    lines = ["## Relative divergence (start pose removed)", ""] + _divergence_summary(relative)
+    lines.append(f"- max |diff| checkpoints [rad]: {checkpoints}")
     return lines + [""]
 
 
@@ -143,6 +153,7 @@ def write_markdown(path: Path, comparison: Comparison) -> None:
         _timing_lines,
         _target_lines,
         _divergence_lines,
+        _relative_lines,
         _torque_lines,
         _law_lines,
         _warning_lines,
@@ -152,7 +163,9 @@ def write_markdown(path: Path, comparison: Comparison) -> None:
 
 
 def write_json(path: Path, comparison: Comparison) -> None:
-    Path(path).write_text(json.dumps(dataclasses.asdict(comparison), indent=2, default=str))
+    payload = dataclasses.asdict(comparison)
+    payload["relative_divergence"] = payload.pop("relative")  # report-facing name for the diagnostic section
+    Path(path).write_text(json.dumps(payload, indent=2, default=str))
 
 
 def _plot_frame(reference: Recording, replacement: Recording, n: int) -> Any:

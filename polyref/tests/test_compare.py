@@ -14,7 +14,12 @@ import numpy as np
 from polyref import droid
 from polyref.compare import CompareOptions, compare
 from polyref.compare.cli import main
-from polyref.compare.stats import divergence_section, target_section, torque_section
+from polyref.compare.stats import (
+    divergence_section,
+    relative_divergence_section,
+    target_section,
+    torque_section,
+)
 from polyref.recording import Recording, save
 
 
@@ -63,7 +68,29 @@ class TestSections(unittest.TestCase):
         comparison = compare(make_recording(), make_recording(), CompareOptions(horizon=10))
         self.assertEqual(comparison.horizon, 10)
         self.assertEqual(comparison.timing["reference"]["n_ticks"], 20.0)
+        self.assertIn("overall_rms_rad", comparison.relative)
         assert comparison.torque is not None
+
+
+class TestRelativeDivergence(unittest.TestCase):
+    def test_constant_start_offset_is_removed(self) -> None:
+        reference, replacement = make_recording(), make_recording()
+        replacement.q = replacement.q + 0.05
+        self.assertGreater(divergence_section(reference, replacement, 20)["max_rad"], 0.04)
+        relative = relative_divergence_section(reference, replacement, 20)
+        self.assertAlmostEqual(relative["overall_rms_rad"], 0.0)
+        self.assertAlmostEqual(relative["max_rad"], 0.0)
+        self.assertEqual(len(relative["per_joint_rms_rad"]), 7)
+        self.assertNotIn("first_exceed_rad", relative)
+
+    def test_scaled_and_shifted_trajectory(self) -> None:
+        reference, replacement = make_recording(), make_recording()
+        replacement.q = reference.q + 0.05 + 2.0 * (reference.q - reference.q[0])
+        comparison = compare(reference, replacement)
+        self.assertAlmostEqual(comparison.relative["max_rad"], 0.038, places=6)
+        self.assertAlmostEqual(comparison.relative["checkpoints_rad"]["10"], 0.02, places=6)
+        self.assertLess(comparison.relative["max_rad"], comparison.divergence["max_rad"])
+        self.assertIn(comparison.relative["worst_joint"], range(1, 8))
 
 
 class TestSkip(unittest.TestCase):
@@ -99,6 +126,14 @@ class TestSkip(unittest.TestCase):
         comparison = compare(make_recording(5), make_recording(5), CompareOptions(skip=99))
         self.assertEqual(comparison.skip, 4)
 
+    def test_relative_uses_skip_as_its_start_pose(self) -> None:
+        reference, replacement = make_recording(), make_recording()
+        replacement.q = replacement.q.copy()
+        replacement.q[1] += 0.1
+        self.assertGreater(compare(reference, replacement).relative["max_rad"], 0.09)
+        skipped = compare(reference, replacement, CompareOptions(skip=2))
+        self.assertAlmostEqual(skipped.relative["max_rad"], 0.0)
+
 
 def _save_pair(directory: Path, ref_meta=None, new_meta=None) -> tuple:
     reference, replacement = make_recording(), make_recording()
@@ -114,6 +149,14 @@ def _run_cli(argv: list) -> tuple:
     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
         code = main(argv)
     return code, stdout.getvalue(), stderr.getvalue()
+
+
+def _compare_report(directory: Path, reference: Recording, replacement: Recording, *extra: str) -> tuple:
+    ref_path = save(directory / "ref", reference, {"mode": "reference"})
+    new_path = save(directory / "neo", replacement, {"mode": "replay-neodroid"})
+    out = directory / "ab"
+    code, _, _ = _run_cli(["--ref", str(ref_path), "--new", str(new_path), "--out", str(out), *extra])
+    return code, json.loads(out.with_suffix(".json").read_text()), out.with_suffix(".md").read_text()
 
 
 class TestCliReports(unittest.TestCase):
@@ -143,6 +186,26 @@ class TestCliReports(unittest.TestCase):
             self.assertIn("**PASS**", markdown)
             self.assertIn("| check | value | threshold | status |", markdown)
             self.assertIn("**Steady (ticks >= 2)**", markdown)
+
+    def test_report_contains_relative_divergence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            reference, replacement = make_recording(), make_recording()
+            replacement.q = replacement.q + 0.05  # only the start pose differs
+            code, report, markdown = _compare_report(Path(tmp), reference, replacement)
+            self.assertEqual(code, 0)
+            relative = report["relative_divergence"]
+            self.assertEqual(
+                set(relative),
+                {"overall_rms_rad", "max_rad", "per_joint_rms_rad", "worst_joint", "checkpoints_rad"},
+            )
+            self.assertAlmostEqual(relative["overall_rms_rad"], 0.0)
+            self.assertGreater(report["divergence"]["max_rad"], 0.04)
+            self.assertEqual(len(report["verdict"]["checks"]), 6)
+            self.assertIn("## Relative divergence (start pose removed)", markdown)
+            self.assertLess(
+                markdown.index("## 3. Trajectory divergence"),
+                markdown.index("## Relative divergence (start pose removed)"),
+            )
 
     def test_aborted_replay_fails_the_verdict(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
