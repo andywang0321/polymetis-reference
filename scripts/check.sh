@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 
 uv run ruff check polyref
 uv run ruff format --check polyref
-uv run mypy polyref
+uv run ty check polyref
 uv run python -m unittest discover -s polyref/tests -t .

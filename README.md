@@ -116,7 +116,7 @@ the robot it runs from the mounted directory with the container's Python
 | command | what it does |
 |---|---|
 | `uv run python -m unittest discover -s polyref/tests -t .` | the test suite |
-| `uv run ruff check polyref && uv run mypy polyref` | lint and types |
+| `uv run ruff check polyref && uv run ty check polyref` | lint and types |
 | `uv run polyref --mode ... --dry-run` | print the session plan |
 | `uv run polyref --fake ...` | full session against the in-memory arm |
 | `uv run polyref-preflight --env` | host/torch/polymetis versions |

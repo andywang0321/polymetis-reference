@@ -92,7 +92,7 @@ def save(path: Path, recording: Recording, metadata: Dict[str, Any]) -> Path:
     arrays = recording.arrays()
     arrays["__meta__"] = np.array(json.dumps(meta, indent=2, sort_keys=True, default=str))
     npz_path = path.with_suffix(".npz")
-    np.savez_compressed(npz_path, **arrays)  # type: ignore[arg-type]
+    np.savez_compressed(npz_path, **arrays)  # ty: ignore[invalid-argument-type]
     path.with_suffix(".json").write_text(json.dumps(meta, indent=2, sort_keys=True, default=str))
     return npz_path
 

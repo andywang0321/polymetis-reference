@@ -255,7 +255,10 @@ class Session:
         self._bad_streak, problem = _state_problem(sample, self._bad_streak, self._config.safety.max_bad_commands)
         if problem is not None:
             return problem
-        target = self._stream.target(tick, sample.q)  # type: ignore[union-attr]
+        stream = self._stream
+        if stream is None:
+            return "target stream is not initialized"
+        target = stream.target(tick, sample.q)
         problem = _target_problem(sample, target, self._config.safety, self._end_effectors(sample, target))
         if problem is not None:
             return f"{problem} at tick {tick}"
